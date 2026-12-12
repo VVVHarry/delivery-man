@@ -1,0 +1,29 @@
+{
+  "name": "yuchuan-rider",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "description": "消失的两分钟 · 第一人称城市配送模拟",
+  "scripts": {
+    "dev": "node scripts/build.mjs --serve",
+    "build": "tsc --noEmit && node scripts/build.mjs",
+    "test": "tsx --test tests/*.test.ts",
+    "format": "prettier --write src tests scripts"
+  },
+  "prettier": {
+    "printWidth": 115,
+    "singleQuote": true,
+    "semi": false,
+    "trailingComma": "es5"
+  },
+  "dependencies": {
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.180.0",
+    "esbuild": "0.25.12",
+    "prettier": "3.6.2",
+    "tsx": "^4.20.6",
+    "typescript": "5.9.3"
+  }
+}

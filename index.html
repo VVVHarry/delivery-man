@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>消失的两分钟 · 榆川骑手</title>
+  <meta name="theme-color" content="#12213D">
+  <link rel="icon" href="./assets/mark.svg">
+  <link rel="stylesheet" href="./styles/game.css">
+  <link rel="stylesheet" href="./styles/hud.css">
+  <link rel="stylesheet" href="./styles/panels.css">
+  <script defer src="./assets/game.js"></script>
+</head>
+<body>
+  <canvas id="world" aria-label="榆川市三维街景"></canvas>
+  <main id="title" aria-label="主菜单">
+    <div class="title-content">
+      <h1 aria-label="消失的两分钟">
+        <svg class="logo" viewBox="0 0 540 342" aria-hidden="true">
+          <defs>
+            <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1">
+              <stop stop-color="#fff360"/><stop offset=".48" stop-color="#ffdb18"/>
+              <stop offset="1" stop-color="#ffad0b"/>
+            </linearGradient>
+            <linearGradient id="frost" x1="0" y1="0" x2="0" y2="1">
+              <stop offset=".35" stop-color="#fff"/><stop offset="1" stop-color="#d4ecff"/>
+            </linearGradient>
+            <g id="type">
+              <text x="80" y="110" font-size="119" letter-spacing="6">消失的</text>
+              <text x="48" y="262" font-size="152" letter-spacing="6">两分钟</text>
+            </g>
+          </defs>
+          <g transform="translate(5 23) rotate(-5 240 138) skewX(-6)" stroke-linejoin="round">
+            <path fill="#101f3b" d="M90 28H427L492 104 458 244 425 302 56 300 70 253 110 195 70 177Z"/>
+            <path fill="#ffca14" d="M3 66h116l-16 18H42Zm23 29h77l-16 10H52Z M9 237h76l-5 14H43Z"/>
+            <g transform="translate(438 79) skewX(-5)">
+              <path fill="#13213c" stroke="#13213c" stroke-width="12" d="M-17-84H17V-70H8V-55H-8V-70H-17ZM40-53L54-39 42-25 27-40Z"/>
+              <circle r="60" fill="#12213d" stroke="#12213d" stroke-width="13"/>
+              <circle r="51" stroke="#fff" fill="none" stroke-width="9"/>
+              <path stroke-width="11" stroke="#ffce17" d="M-16-81h32 M0-80v13 M39-53l15 15"/>
+              <path stroke-width="4" stroke="#b5dcfa" d="M0-42v7 M0 35v7 M-42 0h7 M35 0h7"/>
+              <path fill="#ffcf1a" d="M-12 -33H11L1-6H25L-17 36L-6 8H-23Z"/>
+            </g>
+            <use href="#type" fill="#12213d" stroke="#12213d" stroke-width="21" y="11" x="-3"/>
+            <use href="#type" stroke="#12213d" stroke-width="18" fill="#12213d"/>
+            <g font-size="119" letter-spacing="6">
+              <text x="79" y="117" fill="#6f95bd" stroke="#6f95bd" stroke-width="5">消失的</text>
+              <text x="80" y="110" fill="url(#frost)" stroke="url(#frost)" stroke-width="4.8">消失的</text>
+            </g>
+            <g font-size="152" letter-spacing="6">
+              <text x="46" y="269" fill="#df6415" stroke="#df6415" stroke-width="7">两分钟</text>
+              <text x="48" y="262" fill="url(#sun)" stroke="url(#sun)" stroke-width="6.2">两分钟</text>
+            </g>
+            <path fill="#ffd21d" d="M402 278l114 -12 -38 13 -80 6Zm27-20 101-19 -27 16 -75 10Z"/>
+            <path fill="#12213d" d="M61 274H446L419 311H48Z"/>
+            <g transform="skewX(-9)">
+              <path fill="#ffd31e" d="M112 287h28v12h-28z M145 287h9v12h-9z M159 287h5v12h-5z"/>
+              <text x="176" y="300" fill="white" font-family="Dash,sans-serif" font-size="18" letter-spacing="1.15">THE MISSING TWO MINUTES</text>
+            </g>
+          </g>
+        </svg>
+      </h1>
+      <nav id="home-actions" aria-label="选择游戏功能">
+        <button class="slash primary" data-action="start"><span data-icon="play"></span><span id="start-label">开始跑单</span><span class="go"></span></button>
+        <button class="slash" data-action="guide"><span data-icon="pad"></span><span>操作指南</span></button>
+        <button class="slash" data-action="settings"><span data-icon="gear"></span><span>游戏设置</span></button>
+      </nav>
+    </div>
+    <aside class="top-controls">
+      <button data-action="audio" aria-label="静音" data-icon="sound"></button>
+      <button data-action="fullscreen" aria-label="进入全屏" data-icon="expand"></button>
+    </aside>
+    <div class="title-foot">
+      <div class="keys"><kbd>↑</kbd><kbd>↓</kbd> 选择　 <kbd>Enter</kbd> 确认</div>
+      <button data-action="about"><span data-icon="info"></span>关于游戏</button>
+    </div>
+  </main>
+  <section id="hud" hidden aria-label="跑单界面"></section>
+  <section id="panel" hidden role="dialog" aria-modal="true" aria-label="菜单"></section>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="loading"><span>正在驶入榆川市</span></div>
+  <noscript>需要在浏览器中启用 JavaScript。</noscript>
+</body>
+</html>
