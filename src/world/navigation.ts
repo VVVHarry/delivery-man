@@ -159,6 +159,7 @@ function offRoute(p: Point, a: Point, b: Point) {
   return distance(p, { x: a.x + dx * f, z: a.z + dz * f })
 }
 export class Navigation {
+  reroutes=0
   turns: Waypoint[] = []
   destination?: Place
   private last: Point = { x: 0, z: 0 }
@@ -174,6 +175,7 @@ export class Navigation {
       !this.turns.length ||
       offRoute(p, this.last, this.turns[0]) > 6.4
     ) {
+      if(!force&&this.destination===target&&this.turns.length)this.reroutes++
       this.destination = target
       this.last = { x: p.x, z: p.z }
       this.turns = waypoints(p, target)

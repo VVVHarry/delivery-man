@@ -1,4 +1,17 @@
 /* On-road controls */
+#hud.free [data-action="orders"],#hud.free .shift-tip + small,#hud.free #district small,#hud.free [data-action="G"],#hud.free #wide{display:none}
+#hud.free .teleport{width:13em}
+#hud.free #district span{display:inline}
+#district small{display:block;margin-top:.21em;color:#73ffe2}
+#conversation,#find-bike{position:absolute;left:50%;transform:translateX(-50%);background:#0c2039ef;color:white;z-index:4}
+#conversation{top:23%;width:min(34em,74%);border-left:.26em solid #51f1d1;padding:.55em 1.08em .75em;line-height:1.56;box-shadow:0 .25em 1em #0002}
+#conversation small,#find-bike{display:flex;align-items:center;gap:.52em}
+#conversation small{font-size:.87em;color:var(--mint)}
+#conversation b{color:var(--yellow)}
+#find-bike{bottom:16%;padding:.48em .85em;white-space:nowrap}
+#find-bike span{color:var(--yellow)}
+.attribution{position:absolute;bottom:3.2em;right:.45em;font-size:10px;padding:1px 3px;color:#1e3544;background:#fffd;pointer-events:none}
+@media(max-width:680px){#conversation{top:33%;width:94%;font-size:1.16em} #find-bike{bottom:27%} .attribution{font-size:8px;bottom:3.2em}}
 #hud {
   --u: clamp(11.5px,min(2vh,1.44vw),22px);
   --edge: max(2.2vw,env(safe-area-inset-right),env(safe-area-inset-left),15px);

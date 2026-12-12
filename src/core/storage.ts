@@ -3,6 +3,7 @@ import { clearRoadState, type Save } from '../sim/session'
 import { network, places } from '../world/city'
 import { along, point } from '../world/network'
 import { clamp, type Point } from './math'
+import {selected} from '../world/selection'
 
 export interface Settings {
   sound: boolean
@@ -11,10 +12,19 @@ export interface Settings {
   motion: boolean
   low: boolean
   assist: boolean
+  voice:boolean
 }
 
-export const SAVE_KEY = 'yuchuan:delivery:1'
-const OPTIONS_KEY = 'yuchuan:options:1'
+export const SAVE_KEY = `${selected}:delivery:2`
+const OPTIONS_KEY = 'yuchuan:options:2'
+// V0.3 starts every browser from a clean slate. Previous test runs used
+// different time scales and map anchors, so their progress and settings are
+// discarded once; later V0.3 saves keep working normally.
+for (const key of ['xuhui:delivery:1', 'yuchuan:delivery:1', 'yuchuan:options:1']) {
+  try {
+    localStorage.removeItem(key)
+  } catch {}
+}
 
 /** Map v1 street indices into the rebuilt network, preserving the shift,
  * active timers and old traces instead of spawning a saved bike in a wall. */
@@ -81,7 +91,8 @@ export function loadSettings(): Settings {
   return {
     sound: d?.sound ?? true,
     volume: [25, 50, 75, 100].includes(d?.volume) ? d.volume : 75,
-    rate: speeds.includes(d?.rate) ? d.rate : 12,
+    rate: speeds.includes(d?.rate) ? d.rate : 1,
+    voice:d?.voice??true,
     motion: d?.motion ?? !matchMedia('(prefers-reduced-motion: reduce)').matches,
     low: d?.low ?? matchMedia('(pointer: coarse)').matches,
     assist: d?.assist ?? false,

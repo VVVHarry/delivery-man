@@ -1,4 +1,5 @@
 import { clamp, distance, PI, seeded, type Point } from '../core/math'
+import { isXuhui,xuhui } from './selection'
 
 // Indices only identify parcels. All movement, routing, scenery and map geometry
 // work in metres along the same (not necessarily axis-aligned) road segments.
@@ -79,11 +80,11 @@ const streets = [
 ]
 const spans = new Map([
   [-5, '虹桥'],
-  [2, '榆川大桥'],
+  [2, '外卖大桥'],
   [8, '东大桥'],
 ])
-export const WIDTH = columns.at(-1)!,
-  DEPTH = rows.at(-1)!,
+export const WIDTH = isXuhui?4160:columns.at(-1)!,
+  DEPTH = isXuhui?6790:rows.at(-1)!,
   BANK = 94
 export const LANE = 5.35
 export type RoadKind = 'alley' | 'street' | 'avenue' | 'bridge'
@@ -171,6 +172,14 @@ export class StreetNetwork {
   }
   constructor(doors: Map<number, number[]>) {
     const rand = seeded(85931)
+    if(isXuhui){
+      this.nodes=xuhui.nodes.map(([x,z],id)=>({id,x,z,i:Math.round(x/94),j:Math.round(z/94)+100,roads:[],radius:0,stop:0,lights:false,police:null}))
+      for(const [from,to,name,grade] of xuhui.roads){
+        const a=this.nodes[+from],b=this.nodes[+to]
+        const kind:RoadKind=grade===2?'avenue':grade===1?'street':'alley'
+        this.link(a,b,Math.abs(b.z-a.z)>Math.abs(b.x-a.x),kind,String(name),false,new Map(),rand)
+      }
+    }else {
     for (let j = -12; j <= 12; j++)
       if (j)
         for (let i = -15; i <= 15; i++) {
@@ -275,12 +284,21 @@ export class StreetNetwork {
       const [p, q] = rand() < 0.5 ? [a, b] : [c, d]
       this.link(p, q, false, 'alley', i < 0 ? '海棠弄' : '柳林斜路', true, doors, rand)
     }
+    }
     for (const n of this.nodes) {
       n.radius = Math.max(...n.roads.map((r) => r.half)) + 0.7
       n.stop = n.radius + 3.2
+      if(n.roads.length>=3) {
+        let extent=n.stop
+        for(const a of n.roads)for(const b of n.roads)if(a!==b){
+          const cos=(a.ux*b.ux+a.uz*b.uz)*departure(a,n)*departure(b,n)
+          if(cos>.08)extent=Math.max(extent,3.14+(b.half+cos*a.half)/Math.sqrt(1-cos*cos))
+        }
+        n.stop=Math.min(extent,25,...n.roads.map(r=>r.len*.42))
+      }
       const main = n.roads.some((r) => r.kind === 'avenue' || r.kind === 'bridge')
       n.lights = n.roads.length >= 3 && !n.roads.some((r) => r.diagonal) && (main || rand() < 0.49)
-      const first = n.i === 0 && n.j === -5
+      const first = isXuhui?n.x===795&&n.z===-3544:n.i === 0 && n.j === -5
       if (n.lights && (first || rand() < 0.17)) n.police = first || rand() < 0.52 ? 'patrol' : 'officer'
     }
     // At oblique junctions the next street can still overlap the bike lane
@@ -300,6 +318,17 @@ export class StreetNetwork {
       r.rails = r.rails
         .map(([lo, hi]): [number, number] => [Math.max(start, lo), Math.min(finish, hi)])
         .filter(([lo, hi]) => hi - lo > 4)
+      if(isXuhui) {
+        // OSM can represent the two sides of a boulevard as distinct ways.
+        // Don't put a generated separator through another carriageway.
+        r.rails=r.rails.filter(([lo,hi])=>{
+          for(let t=lo;t<hi+2;t+=2)for(const side of [-1,1]){
+            const pos=point(r,Math.min(hi,t),r.separator*side)
+            if(this.nearby(pos).some(o=>o!==r&&roadDistance(o,pos)<o.half+2))return false
+          }
+          return true
+        })
+      }
     }
   }
 
@@ -356,10 +385,10 @@ export class StreetNetwork {
     b.roads.push(r)
     this.roads.push(r)
     if (!diagonal) this.byEdge.set(key, r)
-    for (let x = Math.floor((Math.min(a.x, b.x) - 26) / 64); x <= Math.floor((Math.max(a.x, b.x) + 26) / 64); x++)
+    for (let x = Math.floor((Math.min(a.x, b.x) - 42) / 64); x <= Math.floor((Math.max(a.x, b.x) + 42) / 64); x++)
       for (
-        let z = Math.floor((Math.min(a.z, b.z) - 26) / 64);
-        z <= Math.floor((Math.max(a.z, b.z) + 26) / 64);
+        let z = Math.floor((Math.min(a.z, b.z) - 42) / 64);
+        z <= Math.floor((Math.max(a.z, b.z) + 42) / 64);
         z++
       ) {
         const k = z * 1000 + x

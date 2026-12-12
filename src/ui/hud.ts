@@ -1,5 +1,8 @@
 import { dayOf, hourOf, mmss, period, raining, timeOf } from '../core/clock'
-import { clamp, distance, pad } from '../core/math'
+import { clamp, distance,angleDiff,bearing } from '../core/math'
+import {callIndex} from '../sim/work'
+import {cityName,isXuhui} from '../world/selection'
+import {yardDoor} from '../sim/yard'
 import { contactFloor, locationOf, orderName, type Order } from '../sim/dispatch'
 import { onStairs, type Session } from '../sim/session'
 import { districtAt, network, places } from '../world/city'
@@ -35,7 +38,7 @@ function orderLine(o: Order, active: boolean, index: number) {
 
 export function remaining(el: HTMLElement, deadline: number, now: number) {
   const left = deadline - now
-  el.classList.toggle('urgent', left <= 120)
+  el.classList.toggle('urgent', left <= 45)
   el.textContent = (left < 0 ? '+' : '') + mmss(left)
   el.title = left < 0 ? '已超时' : '剩余时间'
 }
@@ -68,7 +71,9 @@ export class Hud {
       <div id="red" hidden></div>
       <div id="condition" role="status" hidden></div>
       <div id="prompt" aria-live="polite"></div>
-      <div class="mini">
+      <div id="conversation" hidden aria-live="polite"></div>
+      <div id="find-bike" hidden></div>
+      <div class="mini">${isXuhui?'<span class="attribution">© OpenStreetMap</span>':''}
         <button data-action="map" aria-label="打开城市地图" id="mini-nav"></button>
         <button data-action="map" class="map-port" aria-label="打开城市地图"><canvas id="mini"></canvas></button>
         <div class="map-readout"><button id="dist" data-action="map"></button><button id="wide" data-action="overview" title="N 切换路线全览"></button></div>
@@ -109,14 +114,28 @@ export class Hud {
     get('time').textContent = timeOf(now, true)
     get('rate').textContent = `×${rate}`
     html(get('weather'), icon(raining(now) ? 'rain' : hourOf(now) < 6 || hourOf(now) > 18.7 ? 'moon' : 'sun'))
-    html(get('district'), `第 ${dayOf(now)} 天 · ${period(now)}<span> / ${districtAt(d.person).name}</span>`)
+    const nextShift=hourOf(now)<13.5?'13:30 午休':d.lunch==='due'?'午休前收尾':'20:00 下班'
+    html(get('district'), `第 ${dayOf(now)} 天 · ${period(now)}<span> / ${districtAt(d.person).name}</span><small>${nextShift}</small>`)
+    const convo=get('conversation'),c=game.call
+    convo.hidden=!c
+    if(c){
+      const i=callIndex(c,now)
+      html(convo,`<small>${icon('contact')} ${c.name} · ${c.resolved?'通话结束':'通话中'}</small><div>${c.resolved?c.result:`<b>${i%2?c.name:'周禾'}</b>　${c.lines[i]}`}</div>`)
+    }
+    const bike=get('find-bike')
+    bike.hidden=!d.bike||!!d.yard||!!d.visit
+    if(d.bike&&!bike.hidden) {
+      const angle=angleDiff(bearing(d.person,d.bike),d.person.yaw)
+      html(bike,`<span style="transform:rotate(${angle.toFixed(2)}rad)">${icon('up')}</span> 电动车 ${game.bikeDistance.toFixed(1)} m`)
+    }
     html(
       get('earnings'),
-      `${icon('cash')} ${d.stats.income < 0 ? '−' : ''}¥${Math.abs(d.stats.income)}<span></span>${icon('bag')} ${d.stats.count} 单`
+      game.free?`${icon('route')} 自由骑行 · ${d.stats.km.toFixed(2)} km`:`${icon('cash')} ${d.stats.income < 0 ? '−' : ''}¥${Math.abs(d.stats.income)}<span></span>${icon('bag')} ${d.stats.count} 单`
     )
+    this.root.classList.toggle('free',game.free)
     if (this.revision !== game.revision) {
       this.revision = game.revision
-      get('task-list').innerHTML = d.orders.length
+      get('task-list').innerHTML = game.free?'<button class="offline teleport" data-action="map">M　地图选点传送　›</button>':d.orders.length
         ? d.orders.map((o, i) => orderLine(o, o === job, i)).join('')
         : '<button class="offline" data-action="break">已暂停派单　去休息 ›</button>'
       const offer = d.offer
@@ -142,7 +161,12 @@ export class Hud {
           : `${icon('map')} ${network.nearest(game.player).name}`
       )
       const { distance, clock } = estimate(game)
-      html(get('dist'), `${icon('map')} ${job ? `${metres(distance)} <small>${clock} 到</small>` : '榆川市'}`)
+      html(get('dist'), `${icon('map')} ${job ? `${metres(distance)} <small>${clock} 到</small>` : cityName}`)
+      if(d.yard){
+        const y=d.yard
+        html(get('mini-nav'),`${icon('pin')} ${y.returning?'小区出口':y.building+' 号楼'} · ${Math.ceil(Math.hypot(y.person.x-yardDoor(y).x,y.person.z-yardDoor(y).z))} m`)
+        html(get('dist'),places[y.home].name)
+      }
       html(get('wide'), `${this.overview ? '跟车' : '全览'}`)
       this.nextMap = stamp + 65
     }
@@ -155,7 +179,7 @@ export class Hud {
       const turn = game.nav.instruction(game.player)?.waypoint
       const label =
         turn?.action === 'right' && distance(turn, signal.node) < signal.node.stop ? '右转注意让行' : '空格刹车'
-      red.textContent = `${signal.red ? '红灯' : '绿灯'}  ${pad(Math.ceil(signal.left))} s${signal.red && !game.stopped ? ' · ' + label : ''}`
+      red.textContent = `${signal.red ? '红灯' : '绿灯'}${signal.red && !game.stopped ? ' · ' + label : ''}`
     }
     const condition = get('condition')
     const message = game.down
@@ -191,10 +215,10 @@ export class Hud {
     if (prompt?.detail) get('prompt').querySelector('small')!.textContent = prompt.detail
     let extra = ''
     if (game.waitingShop && !job?.extra) extra += control('R', '报备等餐', 'alert')
-    if (job && (!pickup || game.waitingShop)) extra += control('C', pickup ? '联系商家' : '联系顾客', 'contact')
-    if (game.riding) extra += control('G', game.assist ? '辅助开启' : '辅助转向', 'steering')
-    extra += control('F', visiting ? '回到车上' : game.riding ? '下车' : '上车', 'helmet')
-    if (game.riding) extra += `<span class="shift-tip">赶单 <kbd>Shift</kbd></span>`
+    if (job&&!d.yard?.returning) extra += control('C', pickup ? '联系商家' : '联系顾客', 'contact')
+    if (game.riding||d.yard&&!visiting) extra += control('G', game.assist ? '辅助开启' : '辅助转向', 'steering')
+    extra += control('F', visiting ? '回到楼下' :d.yard?'切换出口':game.riding ? '下车' : '上车', 'helmet')
+    if (game.riding) extra += `<span class="shift-tip">${game.rider.effort>0?`加力 ${Math.round(game.rider.effort)}`:'连按赶单'} <kbd>Shift</kbd></span>`
     html(get('context-buttons'), game.locked ? '' : extra)
     get('context-buttons').classList.toggle('assisted', game.assist)
     if (visiting && job) {

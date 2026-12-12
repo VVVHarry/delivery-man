@@ -6,9 +6,10 @@ import { signalAt } from '../world/signals'
 import type { Pose } from '../ride/controller'
 
 export type Kind = 'car' | 'van' | 'truck' | 'courier' | 'cycle' | 'foot'
-export type Impact = 'truck' | 'vehicle' | 'rider' | 'kerb' | 'barrier'
+export type Impact = 'truck' | 'vehicle' | 'rider' | 'kerb' | 'barrier' | 'wall'
 export interface Collision {
   kind: Impact
+  minor?:boolean
   speed: number
   side: number
 }
@@ -228,9 +229,9 @@ export function contact(a: Agent, p: Pose): Collision | undefined {
   const across = -x * dz + z * dx
   if (Math.abs(across) > a.halfWidth + 0.37 || Math.abs(x * dx + z * dz) > a.halfLength + 0.47) return
   const relative = Math.hypot(p.speed * Math.sin(p.yaw) - a.speed * dx, -p.speed * Math.cos(p.yaw) - a.speed * dz)
-  const threshold = !motor(a) ? 7.27 : a.kind === 'truck' ? 3.85 : Math.abs(p.speed) * 3.6 > 30 ? 3.35 : 5.66
-  if (relative < threshold) return
+  if(relative<.02&&p.speed===0)return
   return {
+    minor:!motor(a)&&relative<3.25,
     kind: a.kind === 'truck' ? 'truck' : motor(a) ? 'vehicle' : 'rider',
     speed: relative,
     side: Math.sign(across) || 1,

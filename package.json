@@ -1,9 +1,9 @@
 {
-  "name": "yuchuan-rider",
+  "name": "qishou-next-order",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
-  "description": "消失的两分钟 · 第一人称城市配送模拟",
+  "description": "骑手的下一单 · 第一人称城市配送模拟",
   "scripts": {
     "dev": "node scripts/build.mjs --serve",
     "build": "tsc --noEmit && node scripts/build.mjs",

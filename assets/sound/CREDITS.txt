@@ -6,3 +6,7 @@ https://commons.wikimedia.org/wiki/File:Sunday_in_the_city_street_noise1.ogg
 horn.mp3 — one short honk from "Car Horn.wav", CC0 1.0. Trimmed, mono, MP3.
 https://commons.wikimedia.org/wiki/File:Car_Horn.wav
 https://creativecommons.org/publicdomain/zero/1.0/
+
+directions.mp3 — 31 original Mandarin game prompts synthesized with Fish Audio
+(s3-pro-free), levelled and bundled for offline playback.
+https://fish.audio/

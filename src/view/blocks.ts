@@ -1,6 +1,7 @@
 import { PI, seeded } from '../core/math'
 import { districtAt, type Place } from '../world/city'
 import { lotsOn } from '../world/land'
+import {isXuhui} from '../world/selection'
 import { point, height, type Road } from '../world/network'
 import { bag, person } from './people'
 import { CHROME, decal, lettering, NAVY, Shapes, WHITE } from './shapes'
@@ -22,7 +23,7 @@ const signs = [
   '二十四时便利',
   '小林理发',
   '嘉禾超市',
-  '榆川百货',
+  isXuhui?'汇金百货':'外卖百货',
   '春山茶叶',
   '街角咖啡',
 ]
@@ -56,7 +57,7 @@ function busStop(s: Shapes, name: string) {
     s.box(0x6196a6, 1.673 * k, 1.542, 0.381, 3.152, 1.882, 0.123)
   }
   s.box(0xb57344, 0, 0.609, 0.936, 5.81, 0.131, 0.582)
-  s.add(decal(lettering('榆川公交   ' + name + '站', 'white', '#116d6d'), 0, 2.459, 0.586, 5.677, 0.61))
+  s.add(decal(lettering((isXuhui?'上海公交   ':'外卖市公交   ') + name + '站', 'white', '#116d6d'), 0, 2.459, 0.586, 5.677, 0.61))
   s.add(decal(lettering('23 路', '#186552', '#fff6d8'), 2.13, 1.562, 0.493, 1.328, 0.717))
   for (let j = 0; j < 3; j++) s.box(0xe1f4f7, -1.65, 1.182 + j * 0.271, 0.474, 2.444, 0.087, 0.025)
   s.at(-1.52, 0.04, 1.47, 0.06, () => person(s, 2))
@@ -85,6 +86,13 @@ function frontage(s: Shapes, name: string, color: number, place?: Place) {
   s.add(decal(lettering(name, '#fffdf0', css(color)), 0, 3.786, 0.617, Math.min(7.71, name.length * 1.182), 1.13))
   if (residential) {
     s.box(color, 0, 2.924, 0.842, 7.12, 0.258, 2.33)
+    s.box(0x384451,-2.36,1.28,1.64,1.58,2.49,1.05)
+    s.box(0x689499,-2.36,1.64,2.209,1.39,1.11,.08)
+    s.add(decal(lettering('门 卫','#fff','#185d74'),-2.36,.722,2.23,1.29,.478))
+    s.at(-1.19,.147,2.1,0,()=>person(s,3,0x324669))
+    s.box(0xe36839,2.57,.697,2.214,.427,1.18,.549)
+    s.box(WHITE,.983,1.16,2.233,3.19,.116,.11)
+    for(let i=0;i<5;i++)s.box(0xe74424,-.423+i*.61,1.159,2.296,.321,.119,.026)
     for (const k of [-1, 1]) s.box(0xffdeab, k * 3.33, 1.552, 1.782, 0.3, 3.1, 0.296)
     s.add(decal(lettering('入口', '#fff', '#226080'), 2.122, 1.8, 0.151, 1.11, 0.53))
   } else {
@@ -190,7 +198,7 @@ function streetDetail(s: Shapes, road: Road) {
     }
     s.box(0xa5acb4, 0, 7.28, 29.49, 24, 1.25, 5.64)
     s.box(0x3a82ae, 0, 7.59, 29.49, 24, 0.25, 5.78)
-    s.add(decal(lettering('榆川东站  →', 'white', '#146da4'), 0, 7.28, 32.397, 5.13, 1.01))
+    s.add(decal(lettering('外卖东站  →', 'white', '#146da4'), 0, 7.28, 32.397, 5.13, 1.01))
   }
 }
 
@@ -285,12 +293,30 @@ export function facadesOn(road: Road, s: Shapes, lit: Shapes, detail: boolean) {
           bushes(s, 0, 0.1, -0.75, 13, seed)
           s.box(0x965137, -0.5, 0.91, 0.5, 4.66, 0.38, 0.62)
         }
+      } else if(isXuhui) {
+        const sign=lot.signs.find(b=>b[2]!==venue?.name)??lot.signs[0]
+        const wall=[0xebdbc3,0xc4c7c8,0x887770,0xc9946a,0x859399][seed%5]
+        const palette=[0x33485b,0xbc3d28,0x306c5b,0x078388,0x375376,0x149a82,0x505980,0x9b2535,0x285a85,0x965738,0x332937,0x2e3034,0x976e77]
+        const color=venue?.color??palette[sign?.[3]??0]
+        const h=lot.signs.length>1?7.25:5.531
+        s.box(wall,0,h/2-.12,-depth/2-.22,width,h+.32,depth)
+        s.box(0x45586a,0,h+.035,-depth/2-.16,width,.19,depth+.12)
+        if(detail||venue)frontage(s,venue?.name??sign?.[2].slice(0,18)??'便利店',color,venue)
+        if(h>6) {
+          s.box(0x4a606b,0,5.83,-.14,width-.33,2.21,.11)
+          const panels=lot.signs.filter(b=>b[2]!==venue?.name).slice(0,3)
+          panels.forEach((info,i)=>{
+            const w=10.66/panels.length
+            const name=info[2].slice(0,14)
+            if(detail)s.add(decal(lettering(name,'white',css(palette[info[3]]??0x164163),384,96),-5.33+w*(i+.5),5.75,-.045,w-.13,1.05))
+          })
+        }
       } else {
         if (y > 0) s.box(0xb3a391, 0, -1, -depth / 2, width, 2, depth)
         lit.at(x, y, z, yaw, () => building(s, lit, rand, width, depth, floors, detail, lot.frontage, venue, area))
       }
       if (!detail) return
-      const tx = 7.48
+      const tx = width*.435
       if (area !== 0 || rand() > 0.44) {
         s.box(0x8a8777, tx, 0.252, 3.12, 1.82, 0.32, 1.51)
         tree(s, tx, 0.34, 3.12, area === 1 ? 7.7 + rand() * 2.6 : 4.4 + rand() * 3, seed)
@@ -317,5 +343,13 @@ export function facadesOn(road: Road, s: Shapes, lit: Shapes, detail: boolean) {
     const stop = point(road, road.len * 0.69, road.half + 3.62)
     s.at(stop.x, height(road, road.len * 0.69), stop.z, Math.atan2(road.uz, -road.ux), () => busStop(s, road.name))
   }
-  if (detail && !road.crest) s.at(road.a.x, 0, road.a.z, Math.atan2(road.ux, road.uz), () => streetDetail(s, road))
+  if (detail && !road.crest&&!isXuhui) s.at(road.a.x, 0, road.a.z, Math.atan2(road.ux, road.uz), () => streetDetail(s, road))
+  if(detail&&isXuhui) {
+    const planted=lotsOn(road)
+    for(let t=25;t<road.len-19;t+=14)for(const k of [-1,1]){
+      if(planted.some(l=>l.side===k&&Math.abs(l.t-t)<8.3))continue
+      const p=point(road,t,k*(road.half+2.76))
+      tree(s,p.x,height(road,t)+.09,p.z,road.kind==='avenue'?8.5:6.8,Math.floor(t*91)+road.id)
+    }
+  }
 }

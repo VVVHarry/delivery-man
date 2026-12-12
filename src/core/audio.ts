@@ -1,5 +1,7 @@
 import street from '../../assets/sound/river-street.mp3'
 import horn from '../../assets/sound/horn.mp3'
+import directions from '../../assets/sound/directions.mp3'
+import { DirectionVoice,speech,type VoiceKey } from './voice'
 import type { Cue, Session } from '../sim/session'
 import { motor } from '../sim/traffic'
 import { clamp, distance, seeded, type Point } from './math'
@@ -49,13 +51,20 @@ function mixer(ctx: AudioContext) {
   const samples = noise.getChannelData(0),
     random = seeded(1283)
   for (let i = 0; i < samples.length; i++) samples[i] = random() * 2 - 1
-  for (const band of [tyres, wind, rain, diesel]) band.loop(noise)
-  return { output, noise, city, tyres, wind, rain, diesel }
+  const motorWash=layer(ctx,output,146,355)
+  for (const band of [tyres, wind, rain, diesel,motorWash]) band.loop(noise)
+  return { output, noise, city, tyres, wind, rain, diesel,motorWash }
 }
 
 // Loops use field ambience and filtered broadband noise. There is no
-// speed-controlled oscillator; the scooter only sounds on initial take-off.
+// speed-controlled oscillator; a quiet band of tyre and motor noise follows load.
 export class Sound {
+  voice=true
+  private voiceBuffer?:AudioBuffer
+  private narration=new DirectionVoice()
+  private talking?:AudioBufferSourceNode
+  private previous=-Infinity
+  private pending?:VoiceKey
   private ctx?: AudioContext
   private mix?: ReturnType<typeof mixer>
   private horn?: AudioBuffer
@@ -88,6 +97,7 @@ export class Sound {
       mix.output.gain.value = this.gain
       void decode(ctx, street).then((b) => mix.city.loop(b))
       void decode(ctx, horn).then((b) => (this.horn = b))
+      void decode(ctx,directions).then(buffer=>this.voiceBuffer=buffer)
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume()
   }
@@ -97,7 +107,21 @@ export class Sound {
     this.stopped = true
     this.previousSpeed = 0
     const m = this.mix
-    for (const band of [m.city, m.wind, m.rain, m.tyres, m.diesel]) band.set(0)
+    for (const band of [m.city, m.wind, m.rain, m.tyres, m.diesel,m.motorWash]) band.set(0)
+  }
+
+  speak(key:VoiceKey){
+    if(!this.voice||!this.enabled||!this.mix||!this.ctx)return
+    if(!this.voiceBuffer){this.pending=key;return}
+    const ctx=this.ctx
+    const [offset,duration]=speech[key]
+    const player=ctx.createBufferSource(),gain=ctx.createGain()
+    player.buffer=this.voiceBuffer;gain.gain.value=.49
+    player.connect(gain).connect(this.mix.output)
+    this.talking?.stop()
+    this.talking=player
+    this.previous=ctx.currentTime+Number(duration)
+    player.start(0,Number(offset),Number(duration))
   }
 
   private burst(from: number, to: number, length: number, strength: number) {
@@ -121,6 +145,14 @@ export class Sound {
   }
 
   update(game: Session) {
+    if(this.ctx&&this.enabled&&this.voice&&this.voiceBuffer){
+      const next=this.narration.next(game)
+      if(next)this.pending=next
+      if(this.pending && (this.ctx.currentTime>this.previous+.24||['start','deliver','reroute','wrong','left','right'].includes(this.pending))){
+        this.speak(this.pending)
+        this.pending=undefined
+      }
+    }
     const flow = game.traffic
     if (!this.ctx || !this.mix || !this.enabled || game.data.visit) {
       flow.honks.length = 0
@@ -156,9 +188,11 @@ export class Sound {
     }
     const speed = game.riding ? Math.abs(p.speed) : 0
     if (speed > 0.34 && this.previousSpeed <= 0.34 && t - this.lastStart > 1.65) {
-      this.burst(170, 585, 0.61, 0.064)
+      this.burst(190, 670, 0.86, 0.12)
       this.lastStart = t
     }
+    const load=clamp((speed-this.previousSpeed)*5,0,1)
+    m.motorWash.set(speed>.15?.038+load*.033:0,0,260+Math.min(540,speed*43))
     this.previousSpeed = speed
     const hour = hourOf(game.now),
       wet = raining(game.now),

@@ -3,6 +3,8 @@ import { hourOf, raining, timeOf } from '../core/clock'
 import { targetOf, type Delivery } from '../sim/dispatch'
 import type { Session } from '../sim/session'
 import { districts, network, places } from '../world/city'
+import {isXuhui,xuhui} from '../world/selection'
+import {buildings,yardDoor,yardPath,type Yard} from '../sim/yard'
 import { BANK, DEPTH, WIDTH, point, river, roadDistance, type Road } from '../world/network'
 import { lotsOn } from '../world/land'
 import { signalAt } from '../world/signals'
@@ -11,7 +13,7 @@ import { waypoints } from '../world/navigation'
 export const metres = (d: number) => (d >= 1000 ? `${(d / 1000).toFixed(2)} km` : `${Math.ceil(d)} m`)
 export function estimate(game: Session) {
   const d = game.nav.remaining(game.player)
-  const eta = d * (raining(game.now) ? 2.2 : 1.81)
+  const eta = d * (raining(game.now) ? .31 : .235)
   return { distance: d, eta, clock: timeOf(game.now + eta) }
 }
 export function overview(path: Point[]) {
@@ -59,7 +61,18 @@ function paint(
   ctx.scale(scale, scale)
   ctx.translate(-center.x, -center.z)
   const range = (Math.hypot(w, h) * 0.72) / scale
-  for (const outer of [true, false]) {
+  if(isXuhui){
+    const shape=(ring:number[][],color:string)=>{
+      ctx.beginPath()
+      for(const [x,z] of ring)ctx.lineTo(x,z)
+      ctx.closePath();ctx.fillStyle=color;ctx.fill()
+    }
+    ctx.fillStyle=dark?'#162538':'#dde4ec'
+    ctx.fillRect(-20000,-20000,40000,40000)
+    shape(xuhui.boundary,paper)
+    ctx.lineWidth=1.2/scale;ctx.strokeStyle=dark?'#557298':'#acbacc';ctx.stroke()
+    for(const [,p] of xuhui.parks)if(Array.isArray(p))shape(p,dark?'#32695b':'#b6dfb7')
+  }else for (const outer of [true, false]) {
     ctx.fillStyle = outer ? (dark ? '#40665d' : '#b9e8c6') : dark ? '#155572' : '#9bd9f6'
     const reach = BANK + (outer ? 20 : -13)
     ctx.beginPath()
@@ -143,7 +156,7 @@ function paint(
   }
   if (scale < 0.54) {
     for (const d of districts) label(d, d.name, clamp(11 + scale * 14, 11, 18), 0, text, d.z > 0 ? 25 : -24)
-    label({ x: -145, z: 0 }, '榆    河', 11, 0, dark ? '#aecfe1' : '#337d9e')
+    if(!isXuhui)label({ x: -145, z: 0 }, '外卖河', 11, 0, dark ? '#aecfe1' : '#337d9e')
   }
   function names() {
     for (const list of [levels[2], levels[1], levels[0]])
@@ -211,6 +224,7 @@ export function drawMap(
   const w = canvas.clientWidth,
     h = canvas.clientHeight
   if (!w || !h) return
+  if(game.data.yard)return drawYard(canvas,game.data.yard)
   const p = game.player,
     goal = game.target,
     order = game.current
@@ -234,7 +248,9 @@ export function drawMap(
     ctx.setLineDash([])
   }
   line(route, '#19bf8c', mini ? 5.46 : 6.62, true)
+  const captions:Point[]=[]
   for (const place of places) {
+    if(place.id>=60&&order?.home!==place.id&&scale<.42&&place.id%Math.ceil(.86/scale)!==0)continue
     if (distance(center, place.stop) > range || goal === place) continue
     const active = order?.home === place.id
     const tint = place.kind === 'shop' ? '#f18a21' : '#407dcd'
@@ -244,6 +260,8 @@ export function drawMap(
       ((!mini && scale > 0.51) || (mini && active && scale > 0.59)) &&
       (!goal || distance(place.stop, goal.stop) * scale > 58)
     ) {
+      if(!active && captions.some(p=>distance(p,place.stop)*scale<79))continue
+      captions.push(place.stop)
       const side = place.side > 0 ? -1 : 1
       label(place.stop, place.name, mini ? 10 : 12, 0, undefined, side * 14)
     }
@@ -326,6 +344,33 @@ export function drawMap(
     ctx.fillText('N', 0, 4.3)
   }
   return scale
+}
+
+function drawYard(canvas:HTMLCanvasElement,y:Yard){
+  const ctx=canvas.getContext('2d')!
+  const w=canvas.clientWidth,h=canvas.clientHeight
+  const s=Math.min(w/86,h/84)
+  if(canvas.width!==w*2||canvas.height!==h*2){canvas.width=w*2;canvas.height=h*2}
+  ctx.setTransform(2,0,0,2,0,0)
+  ctx.fillStyle='#cae5c6';ctx.fillRect(0,0,w,h)
+  ctx.translate(w/2,h/2);ctx.scale(s,s)
+  ctx.fillStyle='white'
+  for(const z of [-22,0,22,35])ctx.fillRect(-39,z-2.5,78,5)
+  for(const x of [-20,0,20])ctx.fillRect(x-2.5,-37,5,74)
+  ctx.font='bold 6px sans-serif';ctx.textAlign='center'
+  buildings.forEach(({x,z},i)=>{
+    ctx.fillStyle=y.building===i+1?'#e56a1d':'#718992'
+    ctx.fillRect(x-6.42,z-5.5,12.84,11);ctx.fillStyle='white';ctx.fillText(String(i+1),x,z+2)
+  })
+  ctx.strokeStyle='#00956b';ctx.lineWidth=2;ctx.beginPath()
+  for(const p of [y.person,...yardPath(y)])ctx.lineTo(p.x,p.z)
+  ctx.stroke()
+  dot(ctx,yardDoor(y),2.84,'#eb6834')
+  ctx.translate(y.person.x,y.person.z);ctx.rotate(y.person.yaw)
+  ctx.fillStyle='#1577eb';ctx.strokeStyle='white';ctx.lineWidth=1.35
+  ctx.beginPath();ctx.moveTo(0,-7);ctx.lineTo(4,4);ctx.lineTo(0,2);ctx.lineTo(-4,4);ctx.closePath()
+  ctx.fill();ctx.stroke()
+  return s
 }
 
 export function drawReplay(canvas: HTMLCanvasElement, job: Delivery, fraction: number) {

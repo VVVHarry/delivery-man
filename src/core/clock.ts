@@ -1,12 +1,10 @@
 import { mod, pad } from './math'
 
 export const DAY = 24 * 3600
-export const MORNING = 11 * 3600 + 30 * 60
-export const speeds = [1, 6, 12, 18, 24]
-// At 12×, one real second has the original riding feel. At every other
-// setting, advance the same simulation, including acceleration and steering.
-export const BASE_RATE = 12
-export const motionTime = (worldSeconds: number) => worldSeconds / BASE_RATE
+export const MORNING=10*3600, LUNCH=13.5*3600, AFTERNOON=14.5*3600, CLOSING=20*3600
+export const speeds = [1, 1.5, 2, 3, 4]
+export const BASE_RATE = 1
+export const motionTime = (worldSeconds: number) => worldSeconds
 
 export const hourOf = (seconds: number) => mod(seconds, DAY) / 3600
 export const dayOf = (seconds: number) => Math.floor(seconds / DAY) + 1

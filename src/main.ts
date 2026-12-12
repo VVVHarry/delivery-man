@@ -1,18 +1,20 @@
 import * as T from 'three'
 import { Sound } from './core/audio'
-import { motionTime } from './core/clock'
+import { speeds } from './core/clock'
+import {changeCity,selected as selectedMap,type City} from './world/selection'
 import { clamp, mod } from './core/math'
 import { loadGame, loadSettings, save, type Settings } from './core/storage'
 import { drivingKeys, ridingTechniques } from './ride/techniques'
-import { Session, type Cue } from './sim/session'
+import { Session, freshSave, type Cue } from './sim/session'
 import { Hud } from './ui/hud'
 import { initIcons, setIcon } from './ui/icons'
 import { changeSetting, Panels, type Screen } from './ui/panels'
 import { RideView } from './view/rideView'
 import { TitleShot } from './view/title'
+import { randomStart } from './world/explore'
 
 const $ = (s: string) => document.querySelector<HTMLElement>(s)!
-const menuPages: Screen[] = ['guide', 'about', 'settings', 'reset', 'pause', 'map', 'orders', 'break', 'record']
+const menuPages: Screen[] = ['guide', 'about', 'settings', 'reset', 'pause', 'map', 'orders', 'break', 'record','speed']
 const config = loadSettings()
 const sound = new Sound()
 const hud = new Hud(),
@@ -27,6 +29,7 @@ let home: TitleShot
 let renderer: T.WebGLRenderer
 let game: Session | undefined
 let view: RideView | undefined
+let pendingRestart = false
 let progress = loadGame()
 let last = performance.now(),
   lastSave = 0,
@@ -62,16 +65,19 @@ function resize() {
 }
 
 function settingsUI() {
+  for(const b of document.querySelectorAll<HTMLElement>('#cities button'))b.setAttribute('aria-pressed',String(b.dataset.action===`city:${selectedMap}`))
   sound.active = config.sound
+  sound.voice=config.voice
   sound.volume(config.volume)
   setIcon($('[data-action="audio"]'), config.sound ? 'sound' : 'mute', config.sound ? '静音' : '开启音效')
   const full = !!document.fullscreenElement
   setIcon($('[data-action="fullscreen"]'), full ? 'shrink' : 'expand', full ? '退出全屏' : '进入全屏')
-  $('#start-label').textContent = progress ? '继续跑单' : '开始跑单'
+  $('#start-label').textContent = progress ? '继续送餐' : '开始跑单'
+  $('#restart-button').hidden = !progress
 }
 
 function persist() {
-  if (!game) return
+  if (!game||game.free) return
   progress = game.data
   if (!save(progress) && !failedSave) {
     notice('浏览器无法写入本地存档，本次进度仅保留在当前页面', 'alert')
@@ -89,9 +95,9 @@ function releaseKeys() {
 }
 
 function display(page?: Screen) {
-  releaseKeys()
+  if(!(page==='map'||(!page&&panels.screen==='map')))releaseKeys()
   if (page) {
-    if (page === 'map' || page === 'orders') game?.halt()
+    if (page === 'orders') game?.halt()
     persist()
     if (game) config.assist = game.assist
   } else stack.length = 0
@@ -114,7 +120,7 @@ function back() {
   display(stack.pop())
 }
 
-function start(restart = false) {
+function start(restart = false,free=false) {
   if (changing) return
   changing = true
   releaseKeys()
@@ -122,7 +128,9 @@ function start(restart = false) {
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
       try {
-        game = new Session(restart ? undefined : progress, notice, ridingTechniques())
+        const fresh = restart || free || !progress
+        const data = fresh ? freshSave(free ? undefined : randomStart()) : progress
+        game = new Session(data, notice, ridingTechniques(),undefined,free)
         game.assist = config.assist
         view ??= new RideView()
         resize()
@@ -132,7 +140,8 @@ function start(restart = false) {
         view.draw(renderer, game, 0, config.motion, config.low)
         last = performance.now()
         loading.classList.add('done')
-        sound.play('order')
+        if(free)open('map')
+        else sound.play('order')
       } catch (error) {
         showError(error)
       }
@@ -161,6 +170,7 @@ function playAction(act: string) {
       game.offer(false)
       break
     case 'C':
+      if(panels.screen==='orders')display()
       game.contact()
       break
     case 'R':
@@ -193,7 +203,20 @@ function action(name: string) {
   sound.active = config.sound
   sound.unlock()
   const [what, value, step] = name.split(':')
-  if (what === 'start' || what === 'restart') return start(what === 'restart')
+  if(what==='free')return start(false,true)
+  if(game?.free&&['orders','record','break'].includes(what))return open('map')
+  if(what==='city')return changeCity(value as City)
+  if (what === 'start' || what === 'restart') {
+    pendingRestart = what === 'restart'
+    return open('speed')
+  }
+  if (what === 'speed') {
+    const rate = Number(value)
+    if (!speeds.includes(rate)) return
+    config.rate = rate
+    save(config)
+    return start(pendingRestart)
+  }
   if (what === 'audio' || what === 'set') {
     if (what === 'set') {
       changeSetting(config, value as keyof Settings, Number(step))
@@ -240,6 +263,7 @@ function action(name: string) {
   if (what === 'lunch' || what === 'tomorrow') {
     display()
     game.rest(what === 'tomorrow')
+    if(what==='lunch'&&game.data.online)sound.speak('resume')
     persist()
     return
   }
@@ -247,7 +271,6 @@ function action(name: string) {
     [
       'reveal',
       'replay',
-      'two-min',
       'older',
       'newer',
       'zoom-in',
@@ -262,21 +285,33 @@ function action(name: string) {
 }
 
 function choose(n: number, keyboard = true) {
-  selected = mod(n, frontButtons.length)
-  frontButtons.forEach((b, i) => b.classList.toggle('is-selected', selected === i))
-  if (keyboard) frontButtons[selected].focus()
+  const list = frontButtons.filter((b) => !b.hidden)
+  selected = mod(n, list.length)
+  frontButtons.forEach((b) => b.classList.toggle('is-selected', b === list[selected]))
+  if (keyboard) list[selected].focus()
 }
 
 function keyDown(e: KeyboardEvent) {
   if (e.ctrlKey || e.metaKey || e.altKey || changing) return
+  if(e.target instanceof HTMLInputElement) {
+    if(e.key==='Escape'){e.target.blur();e.preventDefault()}
+    return
+  }
   sound.unlock()
   const code = e.code
+  if(game?.riding&&(!panels.screen||panels.screen==='map')&&code.startsWith('Shift')&&!e.repeat&&!held.has(code))game.rider.pressRush()
   if (code === 'Escape' && !e.repeat) {
     if (panels.screen) action('close')
     else if (game) action('pause')
     return
   }
   if (panels.screen) {
+    if(panels.screen==='map'&&drivingKeys.has(code)){
+      e.preventDefault()
+      held.add(code)
+      return
+    }
+    if(panels.screen==='map'&&code==='KeyG'&&!e.repeat){playAction('G');return}
     if (
       !e.repeat &&
       ((panels.screen === 'orders' && code === 'Tab') || (panels.screen === 'map' && code === 'KeyM'))
@@ -330,9 +365,13 @@ function keyDown(e: KeyboardEvent) {
 }
 
 function inputs() {
-  frontButtons.forEach((el, n) => {
-    el.onpointerenter = () => choose(n, false)
-    el.onfocus = () => choose(n, false)
+  frontButtons.forEach((el) => {
+    const pick = () => {
+      const list = frontButtons.filter((b) => !b.hidden)
+      choose(list.indexOf(el), false)
+    }
+    el.onpointerenter = pick
+    el.onfocus = pick
   })
   document.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-action]')
@@ -344,9 +383,10 @@ function inputs() {
   document.addEventListener('pointerdown', (e) => {
     sound.unlock()
     const target = (e.target as HTMLElement).closest<HTMLElement>('[data-hold]')
-    if (!target || panels.screen) return
+    if (!target || panels.screen&&panels.screen!=='map') return
     e.preventDefault()
     const code = target.dataset.hold!
+    if(code==='Rush'&&game?.riding)game.rider.pressRush()
     pointers.set(e.pointerId, code)
     target.setPointerCapture(e.pointerId)
     target.classList.add('pressed')
@@ -404,12 +444,17 @@ function frame(now: number) {
   if (game && view) {
     if (!panels.freezes && !changing) {
       game.step(dt, config.rate, held)
-      if (!panels.screen) sound.update(game)
+      if (!panels.screen||panels.screen==='map') sound.update(game)
       else sound.quiet()
       if (game.revision !== revision || now - lastSave > 3400) persist()
     }
-    if (!panels.screen || dirty) {
-      view.draw(renderer, game, panels.freezes ? 0 : motionTime(dt * config.rate), config.motion, config.low)
+    if(game.breakTime&&panels.screen!=='break'&&panels.screen!=='record'){
+      display('break')
+      sound.speak(game.data.closed?'end':'lunch')
+    }
+    if(panels.screen==='map'&&game.locked)display()
+    if (!panels.screen || panels.screen==='map'||dirty) {
+      view.draw(renderer, game, panels.freezes ? 0 : dt, config.motion, config.low)
       if (!panels.screen) hud.draw(game, view.guidance.projection(game, view.camera), config.rate, now)
     }
     panels.update(game, config, now)
@@ -429,6 +474,11 @@ function showError(error: unknown) {
 
 async function main() {
   initIcons()
+  panels.onJump=(site)=>{
+    if(!game?.free)return
+    display()
+    game.jump(site)
+  }
   settingsUI()
   renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' })
   renderer.shadowMap.type = T.PCFSoftShadowMap

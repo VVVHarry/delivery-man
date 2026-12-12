@@ -80,7 +80,7 @@ h1 { line-height: 0; }
 }
 #home-actions {
   display: grid; justify-items: start;
-  gap: calc(var(--u) * 1.7); margin-top: calc(var(--u)*6.4); margin-left: 7%;
+  gap: calc(var(--u) * 1.52); margin-top: calc(var(--u)*4.9); margin-left: 7%;
 }
 .slash, .top-controls button {
   --tilt: -12deg;
@@ -119,6 +119,10 @@ h1 { line-height: 0; }
 .top-controls button { width: max(44px,2.25em); height: max(44px,2.1em); }
 .top-controls button:hover { color: var(--yellow); background-color: var(--ink); }
 .top-controls .ico { width: 1.22em; height: 1.22em; }
+#cities {display:flex;gap:2px;margin-right:.55em;z-index:2}
+#cities button {font: .93em var(--display);padding:0 .88em;min-width:max-content; height:max(44px,2.25em)}
+#cities button span {transform:skewX(12deg)}
+#cities button[aria-pressed=true] {background:var(--yellow);color:var(--ink)}
 .title-foot {
   position: absolute; bottom: max(env(safe-area-inset-bottom),2.45vh);
   inset-inline: var(--edge); display: flex; justify-content: space-between;
@@ -142,6 +146,9 @@ h1 { line-height: 0; }
   #home-actions .slash { min-height: 44px; font-size: min(5vw,2.8vh); }
   #home-actions .primary { font-size: min(6.4vw,3.4vh); }
   .top-controls { flex-direction: column; }
+  #cities {position:fixed;right:var(--edge);bottom:max(1.58vh,env(safe-area-inset-bottom));margin:0}
+  #cities button{font-size:16px}
+  #title .title-foot{justify-content:start}
   .title-foot { justify-content: end; bottom: max(env(safe-area-inset-bottom),1vh); }
   .title-foot .keys { display: none; }
 }
@@ -153,6 +160,14 @@ h1 { line-height: 0; }
   .title-foot { justify-content: flex-end; bottom: 1%; }
   .top-controls { font-size: 16px; }
   .top-controls button { width: 38px; height: 36px; }
+}
+@media(max-aspect-ratio:92/100){
+  #home-actions{gap:8px;bottom:max(8%,60px)}
+  #home-actions .slash{font-size:min(4.4vw,2.52vh);min-height:36px;width:9.3em}
+  #home-actions .primary{font-size:min(5.65vw,3.12vh)}
+}
+@media(max-height:510px) and (min-aspect-ratio:92/100){
+  .title-content{--u:.87vh}
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::after, *::before { transition-duration: 0s !important; animation: none !important; }

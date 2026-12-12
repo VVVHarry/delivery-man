@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { MORNING } from '../src/core/clock'
 import { Session } from '../src/sim/session'
-import { agent, TrafficFlow } from '../src/sim/traffic'
+import { agent, contact, TrafficFlow } from '../src/sim/traffic'
 import { network, places } from '../src/world/city'
 import { height, point, fromNode, departure, heading } from '../src/world/network'
 import { lotsOn } from '../src/world/land'
@@ -11,7 +11,7 @@ import { crossingResult, redEntry, signalAt } from '../src/world/signals'
 const forward = new Set(['KeyW'])
 const n = network.node(0, -5)
 const r = network.edge(0, -5, true)
-const red = MORNING + 90
+const red = MORNING + 125
 const isolated = () => new Session(undefined, undefined, [], new TrafficFlow(false))
 
 test('a near-side right is allowed, but turning after crossing is still a red-light violation', () => {
@@ -32,9 +32,9 @@ test('same steering input, different timing: a rider turning at the near corner 
     const s = isolated()
     s.advance(red - s.now)
     Object.assign(s.player, fromNode(r, n, n.stop + 1, -r.cycle), { speed: 7.7 })
-    s.step(when, 12, forward)
-    s.step(0.72, 12, new Set(['KeyW', 'KeyD']))
-    s.step(2.5, 12, forward)
+    s.step(when, 1, forward)
+    s.step(0.72, 1, new Set(['KeyW', 'KeyD']))
+    s.step(2.5, 1, forward)
     return s
   }
   const early = turn(0.52),
@@ -51,12 +51,12 @@ test('red no longer stops the vehicle; the officer intervenes only after a viola
   s.advance(red - s.now)
   Object.assign(s.player, fromNode(r, n, n.stop + 1, -r.cycle), { speed: 7.7 })
   assert.ok(s.light?.red)
-  s.step(2.24, 12, forward)
+  s.step(2.24, 1, forward)
   assert.ok(s.player.z < n.z && s.player.speed > 7)
   assert.equal(s.data.stats.violations, 1)
   assert.ok(s.data.road.pursuit)
   const resume = new Session(JSON.parse(JSON.stringify(s.data)), undefined, [], new TrafficFlow(false))
-  resume.step(3, 12, forward)
+  resume.step(3, 1, forward)
   assert.ok(resume.detained)
   assert.equal(resume.data.stats.income, -10)
   resume.interact()
@@ -74,7 +74,7 @@ test('unattended lights do not issue tickets', () => {
     yaw: heading(road, -dir),
     speed: 7.4,
   })
-  s.step(3, 12, forward)
+  s.step(3, 1, forward)
   assert.equal(s.data.stats.violations, 1)
   assert.equal(s.data.road.pursuit, undefined)
   assert.equal(s.data.stats.fines, 0)
@@ -82,24 +82,29 @@ test('unattended lights do not issue tickets', () => {
 
 test('cruising is below 30, boost is deliberate; a high-speed impact requires getting up and recovery', () => {
   const s = isolated()
-  s.step(2, 12, forward)
+  s.step(2, 1, forward)
   assert.ok(s.player.speed * 3.6 <= 30 && s.player.speed * 3.6 >= 25)
-  s.step(2, 12, new Set(['KeyW', 'ShiftLeft']))
-  assert.equal(Math.round(s.player.speed * 3.6), 40)
+  s.step(1, 1, new Set(['KeyW', 'ShiftLeft']))
+  assert.ok(s.player.speed*3.6<=30)
+  for(let i=0;i<22;i++){
+    s.step(.083,1,forward)
+    s.step(.068,1,new Set(['KeyW','ShiftLeft']))
+  }
+  assert.ok(s.player.speed*3.6>40)
   assert.ok(s.rider.rushing)
   Object.assign(s.player, point(r, 21, -5.42), { yaw: -Math.PI / 2 })
-  s.step(0.2, 12, new Set(['KeyW', 'ShiftLeft']))
+  s.step(0.2, 1, new Set(['KeyW', 'ShiftLeft']))
   assert.equal(s.down?.kind, 'barrier')
   assert.equal(s.down?.severe, true)
   const z = s.player.z,
     now = s.now
-  s.step(1, 12, forward)
+  s.step(1, 1, forward)
   assert.equal(s.player.z, z)
   assert.ok(s.now > now)
   s.interact()
   assert.ok(!s.down && s.dizzy > 0)
   s.player.yaw = 0
-  s.step(1, 12, forward)
+  s.step(1, 1, forward)
   assert.ok(s.player.z < z)
   s.advance(190)
   assert.equal(s.dizzy, 0)
@@ -115,7 +120,7 @@ test('drivers brake, queue, sound horns and flash, then take a free passing gap'
     blink = false,
     passed = false
   for (let i = 0; i < 780; i++) {
-    const hit = flow.step(1 / 60, MORNING + i * 0.2, p, true)
+    const hit = flow.step(1 / 60, MORNING + i /60, p, true)
     assert.equal(hit, undefined)
     waiting ||= flow.blockedCount === 2 && first.speed < 0.5 && second.speed < 0.5
     blink ||= first.flash > 0 && second.waiting > 1
@@ -130,9 +135,29 @@ test('a truck cannot brake in zero distance when the rider suddenly enters its p
   const truck = agent('truck', r, -1, 31)
   s.traffic.actors = [truck]
   Object.assign(s.player, point(r, r.len - 36, -truck.lane))
-  s.step(0.3, 12)
+  s.step(0.3, 1)
   assert.equal(s.down?.kind, 'truck')
   assert.ok(s.down?.severe)
+})
+
+test('two scooters: equal speed alongside is a brush; opposite velocities add',()=>{
+  const courier=agent('courier',r,-1,45)
+  courier.speed=6
+  const player={x:courier.x,z:courier.z,yaw:courier.yaw,speed:5.4}
+  assert.ok(contact(courier,player)?.minor)
+  player.yaw+=Math.PI
+  const incident=contact(courier,player)!
+  assert.equal(incident.minor,false)
+  assert.ok(incident.speed>11)
+})
+
+test('riding against traffic near a staffed junction incurs a separate ticket',()=>{
+  const s=isolated()
+  Object.assign(s.player,fromNode(r,n,44,r.cycle),{speed:6})
+  s.step(2.15,1,forward)
+  assert.equal(s.data.road.pursuit?.offense,'逆行')
+  s.step(3,1,new Set(['Space']))
+  assert.equal(s.data.payroll.traffic,10)
 })
 
 test('all venues have physical frontages, bridges have a continuous deck, and streets are not uniform', () => {

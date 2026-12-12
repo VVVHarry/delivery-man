@@ -99,7 +99,8 @@ export class Traffic {
   private meshes = new Map<Kind, ActorMesh[]>()
   private patrols: { officer: T.Group; vehicle: T.Group; red: T.Group; blue: T.Group }[] = []
   private signals = network.nodes.filter((n) => n.lights)
-  private bulbs = new T.InstancedMesh(new T.CircleGeometry(0.259, 12), new T.MeshBasicMaterial(), 280)
+  private bulbs = new T.InstancedMesh(new T.CircleGeometry(0.374, 16), new T.MeshBasicMaterial(), 280)
+  private countdowns:T.Mesh[]=[]
   private red = new T.Color(0xff351c)
   private green = new T.Color(0x32ffa4)
   private matrix = new T.Matrix4()
@@ -136,9 +137,23 @@ export class Traffic {
       for (const r of n.roads) {
         const d = departure(r, n),
           yaw = Math.atan2(r.ux * d, r.uz * d)
-        const { red } = signalAt(n, r.vertical, game.now)
-        const center = fromNode(r, n, -n.radius - 0.071, -3.24 + (red ? 0.817 : -0.817))
-        this.matrix.makeRotationY(yaw).setPosition(center.x, 5.33, center.z)
+        const { red,left } = signalAt(n, r.vertical, game.now)
+        const center = fromNode(r, n, -n.radius - 0.063, -3.24)
+        const num=Math.ceil(left)
+        const display=ink(`count-${num}-${red}`,128,110,ctx=>{
+          ctx.fillStyle='#131c23';ctx.fillRect(0,0,128,110)
+          ctx.font='bold 94px monospace';ctx.textAlign='center';ctx.fillStyle=red?'#ff5939':num<=3?'#ffcc31':'#4ff49b'
+          ctx.fillText(String(num).padStart(2,'0'),64,89)
+        })
+        if(!this.countdowns[bulb]){
+          const mesh=decal(display,0,0,0,1.068,.87)
+          this.countdowns.push(mesh);this.group.add(mesh)
+        }
+        const counter=this.countdowns[bulb]
+        counter.visible=true;counter.material=display
+        counter.position.set(center.x,5.33,center.z)
+        counter.rotation.y=yaw
+        this.matrix.makeRotationY(yaw).setPosition(center.x, 5.33+(red?1.02:-1.02), center.z)
         this.bulbs.setMatrixAt(bulb, this.matrix)
         this.bulbs.setColorAt(bulb++, red ? this.red : this.green)
       }
@@ -170,7 +185,7 @@ export class Traffic {
       post.red.visible = Math.sin(time * (responding ? 12 : 5)) > 0
       post.blue.visible = !post.red.visible
       const anchor = fromNode(r, n, n.stop + 1.92, -r.half - 0.08)
-      const pct = responding ? clamp((game.now - chase.at) / 26, 0, 1) : 0
+      const pct = responding ? clamp((game.now - chase.at) / 2.2, 0, 1) : 0
       const x = p.x + Math.sin(p.yaw) * 2.46 + Math.cos(p.yaw) * 0.89
       const z = p.z - Math.cos(p.yaw) * 2.46 + Math.sin(p.yaw) * 0.89
       post.officer.visible = true
@@ -186,6 +201,7 @@ export class Traffic {
     for (let i = police; i < this.patrols.length; i++)
       this.patrols[i].officer.visible = this.patrols[i].vehicle.visible = false
     this.bulbs.count = bulb
+    for(let i=bulb;i<this.countdowns.length;i++)this.countdowns[i].visible=false
     this.bulbs.instanceMatrix.needsUpdate = true
     if (this.bulbs.instanceColor) this.bulbs.instanceColor.needsUpdate = true
   }

@@ -2,6 +2,7 @@ import { hourOf, raining } from '../core/clock'
 import { clamp, distance, seeded, type Point } from '../core/math'
 import { homes, places, shops, type Place } from '../world/city'
 import { roadLength } from '../world/navigation'
+import type {Access,Character} from './work'
 
 export const MAX_LOAD = 3
 export const categories = {
@@ -11,6 +12,7 @@ export const categories = {
   lift: '等电梯',
   stairs: '楼内步行',
   incident: '摔倒与处理',
+  yard:'进出小区',
 }
 export type Activity = keyof typeof categories
 export interface Sample extends Point {
@@ -32,6 +34,10 @@ export interface Order {
   deadline: number
   picked?: number
   extra: number
+  character:Character
+  access:Access
+  metres:number
+  allowance:number
   contact?: { reply: string; floor: number; meetAt: number }
   times: Record<Activity, number>
   trace: Sample[]
@@ -40,6 +46,9 @@ export interface Order {
 export interface Delivery extends Order {
   delivered: number
   amount: number
+  late:number
+  review:number
+  verdict:string
 }
 
 export const targetOf = (order: Order) => places[order.picked === undefined ? order.shop : order.home]
@@ -79,18 +88,16 @@ export function shopLine(job: Order) {
   return `${places[job.shop].name}：${shopLines[job.id % shopLines.length]}`
 }
 
-export function reply(order: Order, now: number) {
-  const floor = order.floor
-  if (floor === 1) return { reply: '我在店门口等你，不着急。', floor, meetAt: now }
-  if (order.id === 9 || order.id % 3 !== 0) {
-    const meeting = Math.ceil(floor / 2)
-    return {
-      reply: `我也往下走。咱们在 ${meeting} 楼楼梯口碰头吧。`,
-      floor: meeting,
-      meetAt: now + (floor - meeting) * 39,
-    }
-  }
-  return { reply: '我走不开，麻烦送到门口，谢谢你。', floor, meetAt: now }
+export function budgetFor(first:number,second:number,prep:number,floor:number,wet:boolean,load:number){
+  const pace=wet?.292:.223
+  const travel=Math.max(first*pace,prep)+second*pace
+  const traffic=(first+second)*.093
+  const handoff=floor>1?123+floor*13:22
+  return Math.ceil(travel+traffic+handoff+79+(wet?35:0)+load*128)
+}
+
+function nearby(list:Place[],p:Point,n:number){
+  return [...list].sort((a,b)=>distance(a.stop,p)-distance(b.stop,p)).slice(0,n)
 }
 
 /** Estimate the cost of inserting a pickup before a rider's next stop. */
@@ -123,7 +130,7 @@ function jobPair(
   if (id === 9) return [places[12], places[15]]
   if (id === 10 && orders.some((o) => o.id === 9)) return [places[12], places[16]]
   const next = orders.length ? targetOf(orders[0]) : undefined
-  const ranked = shops
+  const ranked = nearby(shops,p,14)
     .map((shop) => {
       const revisit = shop.id === last?.shop ? 220 : 0
       const backtrack = orders.some((o) => o.shop === shop.id && o.picked !== undefined) ? 180 : 0
@@ -138,7 +145,7 @@ function jobPair(
       !orders.some((o) => o.home === home.id) &&
       home.id !== last?.home
   )
-  const home = possible
+  const home = nearby(possible,shop.center,11)
     .map((home) => {
       const metres = roadLength(shop.center, home.center)
       const nearNext = next ? roadLength(home.center, places[orders[0].home].center) * 0.8 : 0
@@ -155,9 +162,10 @@ export function dispatch(
   position: Point,
   orders: Order[],
   last?: Delivery,
-  district?: number
+  district?: number,
+  salt=0
 ): Order {
-  const random = seeded(id * 73849 + Math.floor(now / 3600) * 427)
+  const random = seeded(id * 73849 + Math.floor(now / 3600) * 427+salt)
   const [shop, home] = jobPair(id, position, orders, last, random, district)
   const floor = home.kind === 'street' ? 1 : id === 9 ? 4 : floors[Math.floor(random() * floors.length)]
   const customer = id === 8 ? '陈师傅' : id === 9 ? '小许' : names[Math.floor(random() * names.length)]
@@ -165,11 +173,10 @@ export function dispatch(
     secondLeg = roadLength(shop.center, home.center)
   const h = hourOf(now)
   const peak = (h >= 11 && h < 13.5) || (h >= 17 && h < 20)
-  const prep = Math.round(clamp(firstLeg * 1.1 + (random() - 0.54) * 274 + (peak ? 93 : 0), 0, 600))
+  const prep=id===8?0:Math.round(clamp(firstLeg*.135+random()*40+(peak?16:2),8,125))
   const wet = raining(now)
-  const routeTime = (firstLeg + secondLeg) * 1.92
-  const buffer = (peak ? 240 : 333) + floor * 49 + (orders.length ? 130 : 0) + (wet ? 190 : 0)
-  const budget = Math.max(720, Math.ceil((Math.max(routeTime, prep + secondLeg * 1.67) + buffer) / 60) * 60)
+  const budget=budgetFor(firstLeg,secondLeg,prep,floor,wet,orders.length)
+  const personality=random(),rules=random()
   const address = floor === 1 ? '门口' : `${floor}0${id === 9 ? 2 : 1 + Math.floor(random() * 4)}`
   return {
     id,
@@ -179,12 +186,15 @@ export function dispatch(
     floor,
     address,
     food: shop.food + (id > 9 && id % 4 !== 0 ? sides[id % 3] : ''),
-    fee: 6 + Math.floor(secondLeg / 300) + (wet ? 2 : 0),
+    fee:5+Math.floor(secondLeg/550)+(wet?2:0),
+    character:personality<.77?'patient':personality<.97?'urgent':'strict',
+    access:floor===1||id===9?'open':rules<.05?'gate':rules<.13?'lobby':'open',
+    allowance:budget,metres:Math.round(firstLeg+secondLeg),
     created: now,
-    ready: now + (id === 8 ? 0 : id === 9 ? 228 : prep),
-    deadline: now + (id === 8 ? 1800 : id === 9 ? 1110 : id === 10 && orders.length ? 1370 : budget),
+    ready:now+prep,
+    deadline:now+budget,
     extra: 0,
-    times: { travel: 0, light: 0, shop: 0, lift: 0, stairs: 0, incident: 0 },
+    times: { travel: 0, light: 0, shop: 0, lift: 0, stairs: 0, incident: 0,yard:0 },
     trace: [],
   }
 }
@@ -196,7 +206,7 @@ export function canCombine(p: Point, now: number, orders: Order[], candidate: Or
     ...(job.picked === undefined ? [{ job, pickup: true }] : []),
     { job, pickup: false },
   ])
-  const speed = raining(now) ? 1.72 : 1.42
+  const speed = raining(now) ? .29 : .21
   for (let a = 0; a <= existing.length; a++)
     for (let b = a + 1; b <= existing.length + 1; b++) {
       const stops = existing.slice()
@@ -212,7 +222,7 @@ export function canCombine(p: Point, now: number, orders: Order[], candidate: Or
           eta = Math.max(job.ready, eta)
           return true
         }
-        eta += job.floor * 26
+        eta += job.floor===1?12:52+job.floor*9
         return eta + 15 < job.deadline
       })
       if (fits) return true

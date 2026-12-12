@@ -1,6 +1,7 @@
 import * as T from 'three'
-import { clamp, PI, seeded, type Point } from '../core/math'
+import { clamp, distance, PI, seeded, type Point } from '../core/math'
 import { network, WIDTH, DEPTH } from '../world/city'
+import {isXuhui,xuhui} from '../world/selection'
 import {
   BANK,
   fromNode,
@@ -14,11 +15,22 @@ import {
 } from '../world/network'
 import { facadesOn } from './blocks'
 import { release, Shapes } from './shapes'
-import { bridge, LAMP, PAINT, pagodaTower, railing, ROAD, roadSign, skyline, tree } from './streetscape'
+import {Skyline} from './metropolis'
+import {elevatedRoads} from './viaduct'
+import { bridge, LAMP, PAINT, pagodaTower, railing, ROAD, skyline, tree } from './streetscape'
+import {streetSigns} from './signs'
 
 function base() {
   const s = new Shapes(),
     rand = seeded(62)
+  if(isXuhui){
+    s.box(0x95b778,0,-.7,0,WIDTH*2+520,1.04,DEPTH*2+520)
+    for(const [,ring] of xuhui.parks){
+      if(!Array.isArray(ring))continue
+      for(const [x,z] of ring)if(roadDistance(network.nearest({x,z}),{x,z})>16)tree(s,x,-.15,z,6+rand()*7,x+z)
+    }
+    return s.finish(false,false)
+  }
   const edge = BANK - 13
   for (const k of [-1, 1]) {
     for (let i = 1; i < river.length; i++) {
@@ -73,8 +85,38 @@ function corner(n: Junction, r: Road, z: number) {
   }
 }
 
+/** A sampled curve vertex is not a crossroads. Interpolate both kerbs and
+ * the same paint offsets through it instead of leaving a bare asphalt gap. */
+function bend(s:Shapes,n:Junction){
+  const [a,b]=n.roads
+  function join(offsetA:number,offsetB:number,width:number,y:number,color:number,thick=.014){
+    const p=fromNode(a,n,n.stop,-offsetA),q=fromNode(b,n,n.stop,offsetB)
+    const ma=fromNode(a,n,0,-offsetA),mb=fromNode(b,n,0,offsetB)
+    const m={x:(ma.x+mb.x)/2,z:(ma.z+mb.z)/2}
+    let prev=p
+    for(let i=1;i<=6;i++){
+      const t=i/6,u=1-t
+      const next={x:p.x*u*u+2*u*t*m.x+t*t*q.x,z:p.z*u*u+2*u*t*m.z+t*t*q.z}
+      const yaw=Math.atan2(next.x-prev.x,next.z-prev.z)
+      s.box(color,(next.x+prev.x)/2,y,(next.z+prev.z)/2,width,thick,distance(next,prev)+width*.19,yaw===0?0:0,yaw)
+      prev=next
+    }
+  }
+  for(const k of [-1,1]){
+    if(a.kind!=='alley'&&b.kind!=='alley'){
+      join(k*.11,k*.11,.107,.021,0xf5bc4b)
+      join(k*a.separator,k*b.separator,.107,.021,PAINT)
+      join(k*(a.separator+a.half)/2,k*(b.separator+b.half)/2,Math.min(a.half-a.separator,b.half-b.separator)-.51,.011,0x477979,.007)
+    }
+    join(k*(a.half-.26),k*(b.half-.26),.137,.024,PAINT)
+    join(k*(a.half+2.11),k*(b.half+2.11),3.91,.046,0xc1c6cb,.158)
+  }
+}
+
 function intersection(s: Shapes, n: Junction) {
   s.cyl(ROAD, n.x, -0.16, n.z, n.radius + 0.45, 0.326, 20)
+  if(n.roads.length===2){bend(s,n);return}
+  streetSigns(s,n)
   if (!n.lights) return
   for (const r of n.roads) {
     const d = r.a === n ? 1 : -1
@@ -86,16 +128,14 @@ function intersection(s: Shapes, n: Junction) {
         s.rod(LAMP, [stand.x, 5.459, stand.z], [3.22, 5.459, z], 0.09)
         s.rod(LAMP, [stand.x, 4.62, stand.z], [stand.x * 0.72 + 0.902, 5.459, stand.z * 0.72 + 0.28 * z], 0.049)
       }
-      s.box(0x182439, 3.24, 5.33, z, 2.69, 1.14, 0.39)
+      s.box(0x182439, 3.24, 5.33, z, 1.18, 3.19, 0.39)
       for (let j = -1; j <= 1; j++) {
-        s.cyl(0x37445a, 3.24 + j * 0.817, 5.33, z + 0.2, 0.328, 0.055, 12, 1, PI / 2)
-        s.box(0x1c2635, 3.24 + j * 0.817, 5.776, z + 0.276, 0.693, 0.07, 0.481)
+        s.cyl(0x263544, 3.24, 5.33+j*1.02, z + 0.2, 0.43, 0.055, 16, 1, PI / 2)
+        s.box(0x1c2635, 3.24, 5.81+j*1.02, z + 0.276, 0.96, 0.062, 0.456)
       }
       s.box(PAINT, r.half * 0.5, 0.019, n.stop, r.half - 0.12, 0.02, 0.276)
       for (let j = -Math.floor(r.half) + 1; j < r.half; j++)
         s.box(PAINT, j, 0.012, n.stop - 1.64, 0.48, 0.019, 2.12)
-      const sign = corner(n, r, n.stop + 1.43)
-      if (sign) roadSign(s, sign, -0.21, r.name)
     })
   }
 }
@@ -112,7 +152,7 @@ function pavementStart(r: Road, n: Junction, k: number) {
 /** Build the actual graded deck in short sections. The surface function is
  * shared with the navigation arrows, wheels, traffic and camera. */
 function surface(s: Shapes, r: Road, detail: boolean) {
-  const count = r.crest ? Math.ceil((r.len - r.a.stop - r.b.stop) / 3.7) : 1
+  const count = r.crest ? Math.max(1,Math.ceil((r.len - r.a.stop - r.b.stop) / 3.7)) : 1
   const shade = r.rough ? 0x7b7b83 : ROAD
   const start = r.a.stop,
     end = r.len - r.b.stop
@@ -241,13 +281,16 @@ function roadTile(r: Road, detail: boolean, lights: T.Material) {
 }
 export class Outdoors {
   group = new T.Group()
+  private skyline=isXuhui?new Skyline():undefined
   private lights = new T.MeshBasicMaterial({ transparent: true, opacity: 0 })
   private tiles = new Map<string, T.Group>()
   private last = ''
   constructor() {
     this.group.add(base())
+    if(this.skyline)this.group.add(this.skyline.group,elevatedRoads())
   }
   update(p: Point, darkness: number, low: boolean) {
+    this.skyline?.update(p,low)
     this.lights.visible = darkness > 0.005
     this.lights.opacity = clamp(darkness * 1.8, 0, 1)
     const key = `${Math.round(p.x / 24)}:${Math.round(p.z / 24)}:${low}`

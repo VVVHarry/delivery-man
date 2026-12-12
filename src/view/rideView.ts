@@ -2,6 +2,8 @@ import * as T from 'three'
 import { angleDiff, bearing, clamp, damp, seeded } from '../core/math'
 import { hourOf, motionTime, raining } from '../core/clock'
 import { network } from '../world/city'
+import {isXuhui} from '../world/selection'
+import {groundAt} from '../world/land'
 import { along, heading, slope } from '../world/network'
 import type { Session } from '../sim/session'
 import { Cockpit } from './cockpit'
@@ -11,6 +13,9 @@ import { Outdoors } from './outdoors'
 import { scooter } from './scooter'
 import { Sky } from './sky'
 import { Traffic } from './traffic'
+import {CourtyardView} from './courtyard'
+import {person} from './people'
+import {Shapes} from './shapes'
 
 function showers() {
   const geo = new T.BufferGeometry()
@@ -31,12 +36,14 @@ function showers() {
 
 export class RideView {
   scene = new T.Scene()
-  camera = new T.PerspectiveCamera(68, 1, 0.059, 380)
+  camera = new T.PerspectiveCamera(68, 1, 0.059, isXuhui?690:380)
   sky = new Sky(this.scene)
   city = new Outdoors()
   traffic = new Traffic()
   cockpit = new Cockpit()
   hall = new Hall()
+  yard=new CourtyardView()
+  private recipient=new T.Group()
   guidance = new Guidance()
   bike = scooter(false)
   rain = showers()
@@ -44,13 +51,17 @@ export class RideView {
   lookY = 0
   looking = false
   private elapsed = 0
+  private shakeClock = 0
   private speedFov = 0
   private baseFov = 70
   private wet = 0
   private lamp = new T.PointLight(0xffe3ad, 0, 24, 1.4)
 
   constructor() {
-    this.scene.add(this.city.group, this.traffic.group, this.bike, this.guidance.group, this.rain, this.lamp)
+    const guest=new Shapes()
+    person(guest,6,0xf19735)
+    this.recipient=guest.finish()
+    this.scene.add(this.city.group, this.traffic.group, this.bike, this.guidance.group, this.rain, this.lamp,this.recipient)
   }
   resize(width: number, height: number) {
     const aspect = (this.camera.aspect = width / height)
@@ -65,6 +76,10 @@ export class RideView {
 
   draw(renderer: T.WebGLRenderer, game: Session, dt: number, motion: boolean, low: boolean) {
     this.elapsed = motionTime(game.now)
+    // Camera wobble and damping follow the player's real time. Advancing this
+    // with the time multiplier made 4x rides shake and twitch four times as much.
+    this.shakeClock += dt
+    const shake = this.shakeClock
     const camera = this.camera
     const dizzy = game.dizzy
     const canvas = renderer.domElement
@@ -77,7 +92,7 @@ export class RideView {
     this.speedFov = damp(this.speedFov, rush * 7.31, 5, dt)
     const fov =
       this.baseFov +
-      (game.data.visit ? 0 : this.speedFov + dizzy * (motion ? Math.sin(this.elapsed * 2) * 2.3 : 0))
+      (game.data.visit ? 0 : this.speedFov + dizzy * (motion ? Math.sin(shake * 2) * 2.3 : 0))
     if (Math.abs(camera.fov - fov) > 0.02) {
       camera.fov = fov
       camera.updateProjectionMatrix()
@@ -94,13 +109,17 @@ export class RideView {
       this.lookX = damp(this.lookX, look, door ? 6.6 : 10, dt)
       this.lookY = damp(this.lookY, door ? 0.139 : 0, 9, dt)
     }
+    if(game.data.yard){
+      this.yard.draw(renderer,camera,game,this.lookX,this.lookY)
+      return
+    }
     const road = network.nearest(game.player)
     const pitch = slope(road, along(road, game.player)) * Math.cos(yaw - heading(road, 1))
     const fall = game.down
-    const t = this.elapsed
+    const t = shake
     const fallen = fall ? clamp((game.now - fall.at) / 5, 0, 1) : 0
-    const bump = motion && road.rough ? Math.sin((x + z) * 1.63) * game.player.speed * 0.0021 : 0
-    camera.position.set(x, network.height(game.player) + (game.riding ? 1.636 : 1.711) - 1.13 * fallen + bump, z)
+    const bump = motion && road.rough ? Math.sin(shake * 9.7 + road.id * 2.31) * game.player.speed * 0.0021 : 0
+    camera.position.set(x, groundAt(game.player) + (game.riding ? 1.636 : 1.711) - 1.13 * fallen + bump, z)
     camera.rotation.set(
       this.lookY -
         0.086 +
@@ -118,6 +137,7 @@ export class RideView {
     this.rain.visible = this.wet > 0.22
     this.rain.position.set(x, (-this.elapsed * 12) % 4, z)
     this.sky.time(hourOf(game.now), this.wet)
+    if(isXuhui)this.sky.fog.far=512-this.wet*174
     if (low) this.sky.fog.far = 166
     this.sky.move(x, z, this.elapsed)
     const dark = this.sky.darkness
@@ -125,11 +145,18 @@ export class RideView {
     this.lamp.position.set(x + Math.sin(yaw) * 5, 1.61, z - Math.cos(yaw) * 5)
     this.city.update(game.player, dark, low)
     this.traffic.update(game)
-    this.guidance.update(game, this.elapsed)
+    this.guidance.update(game, shake)
+    const job=game.current
+    this.recipient.visible=!!(game.target&&job?.picked!==undefined&&job.access==='gate'&&job.contact&&job.contact.meetAt<=game.now)
+    if(this.recipient.visible&&game.target){
+      const t=game.target
+      this.recipient.position.set(t.door.x+Math.sin(t.facing)*2.81,.14,t.door.z+Math.cos(t.facing)*2.81)
+      this.recipient.rotation.y=t.facing
+    }
     const bike = game.data.bike
     this.bike.visible = !!bike || !!fall
     if (bike) {
-      this.bike.position.set(bike.x, network.height(bike) + 0.008, bike.z)
+      this.bike.position.set(bike.x,groundAt(bike) + 0.008, bike.z)
       this.bike.rotation.set(0, -bike.yaw, 0, 'YXZ')
     } else if (fall) {
       this.bike.position.set(
