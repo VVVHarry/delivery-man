@@ -10,16 +10,23 @@ export function signalAt(node: Junction, vertical: boolean, now: number) {
   return { node, vertical, red: phase >= green, left: phase < green ? green - phase : PHASE * 2 - phase }
 }
 export function approaching(p: Point, angle: number, now: number) {
+  let best: (ReturnType<typeof signalAt> & { road: Road; gap: number }) | undefined
+  let bestScore = Infinity
   for (const road of network.nearby(p)) {
-    if (Math.abs(lateral(road, p)) > road.half + 0.2) continue
+    if (Math.abs(lateral(road, p)) > road.half + 2.6) continue
     const dir = Math.sin(angle) * road.ux - Math.cos(angle) * road.uz
-    if (Math.abs(dir) < 0.55) continue
+    if (Math.abs(dir) < 0.38) continue
     const node = dir > 0 ? road.b : road.a
     if (!node.lights) continue
     const t = along(road, p)
     const gap = (dir > 0 ? road.len - t : t) - node.stop
-    if (gap >= -0.001 && gap < 43) return { ...signalAt(node, road.vertical, now), gap, road }
+    const score = Math.abs(gap) + 22 * (1 - Math.abs(dir))
+    if (gap >= -6 && gap < 55 && score < bestScore) {
+      bestScore = score
+      best = { ...signalAt(node, road.vertical, now), gap, road }
+    }
   }
+  return best
 }
 
 export interface Crossing {
@@ -54,6 +61,13 @@ export function crossingResult(entry: Crossing, p: Point): 'pending' | 'clear' |
 export function redEntry(p: Point, next: Point, r: Road, node: Junction, now: number): Crossing | undefined {
   const dir = -departure(r, node)
   const gap = (dir === 1 ? r.len - along(r, next) : along(r, next)) - node.stop
-  if (gap < 0 && node.lights && signalAt(node, r.vertical, now).red)
+  const lastGap = (dir === 1 ? r.len - along(r, p) : along(r, p)) - node.stop
+  if (
+    lastGap >= -1e-6 &&
+    gap < 0 &&
+    Math.abs(lateral(r, p)) < r.half + 0.3 &&
+    node.lights &&
+    signalAt(node, r.vertical, now).red
+  )
     return { node: node.id, road: r.id, entered: now, rightSide: dir * lateral(r, p) > 0 }
 }

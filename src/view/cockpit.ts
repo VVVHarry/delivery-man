@@ -1,5 +1,7 @@
 import * as T from 'three'
-import { clamp, damp } from '../core/math'
+import { scooter } from './scooter'
+import { groundAt } from '../world/land'
+import { orderName, type Order } from '../sim/dispatch'
 import { timeOf } from '../core/clock'
 import type { Session } from '../sim/session'
 import { bolt, canvas2D, CHROME, decal, ink, NAVY, Shapes, TEAL, texture, TIRE, WHITE, YELLOW } from './shapes'
@@ -105,10 +107,44 @@ function carriedBag() {
   return s.finish(false, false)
 }
 
+function loadBag(i: number) {
+  const s = new Shapes()
+  const c = [0xfb783d, 0x6cc4b1, 0xd4a66e, 0xffde89][i % 4]
+  const sign = i % 2 ? 1 : -1
+  const row = Math.floor(i / 2) % 3,
+    layer = Math.floor(i / 6)
+  s.soft(c, 0, 0.085, 0, 0.24, 0.17, 0.183, 0.016)
+  s.soft(0xffe3b1, 0, 0.17, 0, 0.25, 0.035, 0.193, 0.01)
+  const body = s.finish(false, false)
+  body.position.set(sign * 0.13, 0.325 + layer * 0.19, -0.34 + row * 0.201)
+  const receipt = canvas2D(192, 96),
+    map = texture(receipt)
+  body.add(decal(new T.MeshBasicMaterial({ map }), 0, 0.189, 0, 0.173, 0.087, 0, -Math.PI / 2))
+  let previous = ''
+  return {
+    body,
+    update(o?: Order) {
+      body.visible = !!o
+      if (!o) return
+      const label = orderName(o)
+      if (label === previous) return
+      previous = label
+      receipt.fillStyle = '#fff7df'
+      receipt.fillRect(0, 0, 192, 96)
+      receipt.fillStyle = '#213044'
+      receipt.font = 'bold 52px Numeral,sans-serif'
+      receipt.fillText(label, 10, 59, 172)
+      for (let j = 0; j < 26; j++) receipt.fillRect(12 + j * 6, 68, 1 + (j % 3), 18)
+      map.needsUpdate = true
+    },
+  }
+}
+
 /** Separate close camera prevents the scooter clipping into kerbs and buildings. */
 export class Cockpit {
   scene = new T.Scene()
-  camera = new T.OrthographicCamera(-2, 2, 2, 0, 0.01, 12)
+  camera = new T.PerspectiveCamera()
+  private frame = scooter(false, true)
   private mirrors: T.Mesh[] = []
   private bars = handlebars(this.mirrors)
   private rear = new T.PerspectiveCamera(41, 4, 0.1, 175)
@@ -132,20 +168,23 @@ export class Cockpit {
     return { geo, mat, original: m.geometry, paint: m.material }
   })
   private bag = carriedBag()
+  private overflow = Array.from({ length: 14 }, (_, i) => loadBag(i))
   private gauge = canvas2D(532, 226)
   private map = texture(this.gauge)
   private key = ''
   private light = new T.HemisphereLight(0xffffff, 0x9790ae, 2.28)
-  private pitch = 0
-  private aspect = 1
 
   constructor() {
-    this.camera.position.z = 5
     const sun = new T.DirectionalLight(0xffedd6, 2.43)
     sun.position.set(-4, 7, 3)
     const mat = new T.MeshBasicMaterial({ map: this.map, transparent: true })
     this.bars.add(decal(mat, 0, 0.132, 0.285, 0.803, 0.356))
-    this.scene.add(this.light, sun, this.bars, this.bag)
+    this.bars.scale.setScalar(0.29)
+    this.bars.position.set(0, 1.14, -0.52)
+    this.frame.add(this.bars, ...this.overflow.map((b) => b.body))
+    this.bag.position.set(0.04, 0.99, -0.31)
+    this.bag.scale.setScalar(0.38)
+    this.scene.add(this.light, sun, this.frame, this.bag)
   }
 
   /** One wide rear camera, split and reflected across both mirrors. */
@@ -159,8 +198,8 @@ export class Cockpit {
     this.nextReflection -= dt
     if (low || this.nextReflection > 0) return
     this.nextReflection = 1 / 15
-    const p = game.player
-    this.rear.position.set(p.x, 1.54, p.z)
+    const p = game.view
+    this.rear.position.set(p.x, (game.data.yard ? 0 : groundAt(p)) + 1.54, p.z)
     this.rear.rotation.set(-0.009, Math.PI - p.yaw, 0, 'YXZ')
     renderer.shadowMap.autoUpdate = false
     renderer.setRenderTarget(this.buffer)
@@ -169,19 +208,10 @@ export class Cockpit {
     renderer.shadowMap.autoUpdate = true
   }
 
-  resize(aspect: number) {
-    this.aspect = aspect
-    const h = Math.max(2.73, (aspect < 1 ? 2.46 : 5.38) / aspect)
-    this.camera.top = h
-    this.camera.left = (-aspect * h) / 2
-    this.camera.right = (aspect * h) / 2
-    this.camera.updateProjectionMatrix()
-  }
-
   private display(session: Session) {
-    const kmh = Math.round(Math.abs(session.player.speed) * 3.6)
+    const kmh = Math.round(Math.abs(session.view.speed) * 3.6)
     const time = timeOf(session.now)
-    const mode = session.player.speed < 0 ? 'R' : session.rider.rushing ? '!' : session.assist ? 'A' : 'D'
+    const mode = session.view.speed < 0 ? 'R' : session.rider.rushing ? '!' : session.assist ? 'A' : 'D'
     const key = `${kmh}/${time}/${mode}`
     if (key === this.key) return
     this.key = key
@@ -210,21 +240,22 @@ export class Cockpit {
     this.map.needsUpdate = true
   }
 
-  draw(renderer: T.WebGLRenderer, game: Session, dark: number, dt: number, look: number, motion: boolean) {
-    this.bars.visible = game.riding
+  draw(renderer: T.WebGLRenderer, game: Session, dark: number, eye: T.PerspectiveCamera, grade = 0) {
+    this.frame.visible = game.riding
+    this.frame.rotation.x = Math.atan(grade)
     this.bag.visible = !game.riding && !game.data.visit && game.current?.picked !== undefined
-    if (!this.bars.visible && !this.bag.visible) return
+    if (!this.frame.visible && !this.bag.visible) return
+    // Same lens and head rotation as the street camera, in scooter-local metres.
+    this.camera.copy(eye, false)
+    this.camera.position.set(0, eye.position.y - (game.data.yard ? 0 : groundAt(game.view)), 0.22)
+    this.camera.rotation.y += game.view.yaw
     this.light.intensity = 2.28 - dark * 1.56
     for (const { paint } of this.faces)
       if (paint instanceof T.MeshBasicMaterial) paint.color.setScalar(1 - dark * 0.9)
     if (game.riding) {
       this.display(game)
-      this.pitch = damp(this.pitch, game.rider.braking ? 0.043 : 0, 8, dt)
-      this.bars.rotation.z = motion ? game.rider.lean * 0.053 : 0
-      this.bars.position.y = (this.aspect < 1 ? 0.03 : 0.035) + (motion ? this.pitch : 0)
-      this.bars.position.x = -look * 2.47
-      this.bars.rotation.y = -clamp(look, -1, 1) * 0.62
-      this.bars.visible = Math.abs(look) < 1.5
+      const collected = game.data.orders.filter((o) => o.picked !== undefined && o.placed === undefined)
+      this.overflow.forEach((b, i) => b.update(collected[i]))
     }
     renderer.autoClear = false
     renderer.clearDepth()

@@ -3,7 +3,7 @@ import { clearRoadState, type Save } from '../sim/session'
 import { network, places } from '../world/city'
 import { along, point } from '../world/network'
 import { clamp, type Point } from './math'
-import {selected} from '../world/selection'
+import { selected } from '../world/selection'
 
 export interface Settings {
   sound: boolean
@@ -12,7 +12,8 @@ export interface Settings {
   motion: boolean
   low: boolean
   assist: boolean
-  voice:boolean
+  voice: boolean
+  swapKeys: boolean
 }
 
 export const SAVE_KEY = `${selected}:delivery:2`
@@ -49,7 +50,7 @@ function migrate(d: Save) {
   }
   relocate(d.person)
   if (d.bike) relocate(d.bike)
-  for (const order of [...d.orders, ...d.history, ...(d.offer ? [d.offer] : [])]) {
+  for (const order of [...d.orders, ...d.history]) {
     order.times.incident = 0
     for (const sample of order.trace) relocate(sample)
   }
@@ -82,6 +83,8 @@ export function loadGame(): Save | undefined {
   if (!d.orders.every((o) => places[o.shop]?.kind === 'shop' && places[o.home] && Array.isArray(o.trace))) return
   if (d.orders.length && !d.orders.some((o) => o.id === d.active)) return
   if (raw.version === 1) migrate(d)
+  delete raw.offer
+  delete raw.offerAt
   if (!d.road) return
   return d
 }
@@ -92,7 +95,8 @@ export function loadSettings(): Settings {
     sound: d?.sound ?? true,
     volume: [25, 50, 75, 100].includes(d?.volume) ? d.volume : 75,
     rate: speeds.includes(d?.rate) ? d.rate : 1,
-    voice:d?.voice??true,
+    voice: d?.voice ?? true,
+    swapKeys: d?.swapKeys === true,
     motion: d?.motion ?? !matchMedia('(prefers-reduced-motion: reduce)').matches,
     low: d?.low ?? matchMedia('(pointer: coarse)').matches,
     assist: d?.assist ?? false,

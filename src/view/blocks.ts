@@ -1,11 +1,12 @@
 import { PI, seeded } from '../core/math'
 import { districtAt, type Place } from '../world/city'
-import { lotsOn } from '../world/land'
-import {isXuhui} from '../world/selection'
+import { lotsOn, streetPost, streetTree, vergeTrees } from '../world/land'
+import { isXuhui } from '../world/selection'
 import { point, height, type Road } from '../world/network'
 import { bag, person } from './people'
 import { CHROME, decal, lettering, NAVY, Shapes, WHITE } from './shapes'
 import { bushes, LAMP, lamp, tree } from './streetscape'
+import { facility } from './facilities'
 
 // Most props use only boxes, a handful of shared cylinders and two crown meshes.
 const facades = [0xf6dfbe, 0xf4f2e6, 0x96c8d6, 0xe99668, 0xe5c997, 0xf2cdb4, 0xfff2cc, 0xaacace, 0xf2b9a1]
@@ -23,7 +24,7 @@ const signs = [
   '二十四时便利',
   '小林理发',
   '嘉禾超市',
-  isXuhui?'汇金百货':'外卖百货',
+  isXuhui ? '汇金百货' : '外卖百货',
   '春山茶叶',
   '街角咖啡',
 ]
@@ -57,8 +58,22 @@ function busStop(s: Shapes, name: string) {
     s.box(0x6196a6, 1.673 * k, 1.542, 0.381, 3.152, 1.882, 0.123)
   }
   s.box(0xb57344, 0, 0.609, 0.936, 5.81, 0.131, 0.582)
-  s.add(decal(lettering((isXuhui?'上海公交   ':'外卖市公交   ') + name + '站', 'white', '#116d6d'), 0, 2.459, 0.586, 5.677, 0.61))
-  s.add(decal(lettering('23 路', '#186552', '#fff6d8'), 2.13, 1.562, 0.493, 1.328, 0.717))
+  s.add(
+    decal(
+      lettering((isXuhui ? '上海公交   ' : '外卖市公交   ') + name + '站', 'white', '#116d6d'),
+      0,
+      2.459,
+      0.586,
+      5.677,
+      0.61
+    )
+  )
+  s.add(decal(lettering(isXuhui ? '候车区' : '23 路', '#186552', '#fff6d8'), 2.13, 1.562, 0.493, 1.328, 0.717))
+  s.cyl(0x385563, 4.71, 1.42, 1.751, 0.06, 2.84)
+  s.cyl(0x0b8968, 4.71, 2.66, 1.82, 0.421, 0.109, 16, 1, PI / 2)
+  s.add(decal(lettering('公交', 'white', '#0b8968', 180, 111), 4.71, 2.67, 1.897, 0.557, 0.337))
+  s.box(0xf7faf8, 4.71, 1.54, 1.82, 0.681, 1.226, 0.132)
+  for (let j = 0; j < 5; j++) s.box(0x347383, 4.71, 1.97 - j * 0.211, 1.902, 0.55, 0.08, 0.028)
   for (let j = 0; j < 3; j++) s.box(0xe1f4f7, -1.65, 1.182 + j * 0.271, 0.474, 2.444, 0.087, 0.025)
   s.at(-1.52, 0.04, 1.47, 0.06, () => person(s, 2))
 }
@@ -86,13 +101,11 @@ function frontage(s: Shapes, name: string, color: number, place?: Place) {
   s.add(decal(lettering(name, '#fffdf0', css(color)), 0, 3.786, 0.617, Math.min(7.71, name.length * 1.182), 1.13))
   if (residential) {
     s.box(color, 0, 2.924, 0.842, 7.12, 0.258, 2.33)
-    s.box(0x384451,-2.36,1.28,1.64,1.58,2.49,1.05)
-    s.box(0x689499,-2.36,1.64,2.209,1.39,1.11,.08)
-    s.add(decal(lettering('门 卫','#fff','#185d74'),-2.36,.722,2.23,1.29,.478))
-    s.at(-1.19,.147,2.1,0,()=>person(s,3,0x324669))
-    s.box(0xe36839,2.57,.697,2.214,.427,1.18,.549)
-    s.box(WHITE,.983,1.16,2.233,3.19,.116,.11)
-    for(let i=0;i<5;i++)s.box(0xe74424,-.423+i*.61,1.159,2.296,.321,.119,.026)
+    s.box(0x384451, -2.36, 1.28, 1.64, 1.58, 2.49, 1.05)
+    s.box(0x689499, -2.36, 1.64, 2.209, 1.39, 1.11, 0.08)
+    s.add(decal(lettering('门 卫', '#fff', '#185d74'), -2.36, 0.722, 2.23, 1.29, 0.478))
+    s.at(-1.19, 0.147, 2.1, 0, () => person(s, 3, 0x324669))
+    s.box(0xe36839, 2.57, 0.697, 2.214, 0.427, 1.18, 0.549)
     for (const k of [-1, 1]) s.box(0xffdeab, k * 3.33, 1.552, 1.782, 0.3, 3.1, 0.296)
     s.add(decal(lettering('入口', '#fff', '#226080'), 2.122, 1.8, 0.151, 1.11, 0.53))
   } else {
@@ -123,7 +136,7 @@ function frontage(s: Shapes, name: string, color: number, place?: Place) {
       s.box(WHITE, 0, 6.29, 0.31, 2.225, 0.767, 0.088)
       s.box(WHITE, 0, 6.29, 0.31, 0.767, 2.225, 0.088)
     }
-    if (place.kind === 'tower' && place.district === 3) {
+    if (!isXuhui && place.kind === 'tower' && place.district === 3) {
       for (const k of [-1, 1]) s.box(0xad4f39, k * 6.35, 3.81, 0.08, 1.12, 7.63, 1.21)
       s.box(0x773e34, 0, 7.82, 0.298, 14.9, 0.566, 1.734)
       s.add(decal(lettering('南  桥  大  学', '#ffde93', '#753c31'), 0, 5.821, 0.276, 6.7, 1.35))
@@ -293,22 +306,37 @@ export function facadesOn(road: Road, s: Shapes, lit: Shapes, detail: boolean) {
           bushes(s, 0, 0.1, -0.75, 13, seed)
           s.box(0x965137, -0.5, 0.91, 0.5, 4.66, 0.38, 0.62)
         }
-      } else if(isXuhui) {
-        const sign=lot.signs.find(b=>b[2]!==venue?.name)??lot.signs[0]
-        const wall=[0xebdbc3,0xc4c7c8,0x887770,0xc9946a,0x859399][seed%5]
-        const palette=[0x33485b,0xbc3d28,0x306c5b,0x078388,0x375376,0x149a82,0x505980,0x9b2535,0x285a85,0x965738,0x332937,0x2e3034,0x976e77]
-        const color=venue?.color??palette[sign?.[3]??0]
-        const h=lot.signs.length>1?7.25:5.531
-        s.box(wall,0,h/2-.12,-depth/2-.22,width,h+.32,depth)
-        s.box(0x45586a,0,h+.035,-depth/2-.16,width,.19,depth+.12)
-        if(detail||venue)frontage(s,venue?.name??sign?.[2].slice(0,18)??'便利店',color,venue)
-        if(h>6) {
-          s.box(0x4a606b,0,5.83,-.14,width-.33,2.21,.11)
-          const panels=lot.signs.filter(b=>b[2]!==venue?.name).slice(0,3)
-          panels.forEach((info,i)=>{
-            const w=10.66/panels.length
-            const name=info[2].slice(0,14)
-            if(detail)s.add(decal(lettering(name,'white',css(palette[info[3]]??0x164163),384,96),-5.33+w*(i+.5),5.75,-.045,w-.13,1.05))
+      } else if (lot.facility) {
+        facility(s, lot, busStop)
+      } else if (isXuhui) {
+        const sign = lot.signs.find((b) => b[2] !== venue?.name) ?? lot.signs[0]
+        const wall = [0xebdbc3, 0xc4c7c8, 0x887770, 0xc9946a, 0x859399][seed % 5]
+        const palette = [
+          0x33485b, 0xbc3d28, 0x306c5b, 0x078388, 0x375376, 0x149a82, 0x505980, 0x9b2535, 0x285a85, 0x965738,
+          0x332937, 0x2e3034, 0x976e77,
+        ]
+        const color = venue?.color ?? palette[sign?.[3] ?? 0]
+        const h = lot.signs.length > 1 ? 7.25 : 5.531
+        s.box(wall, 0, h / 2 - 0.12, -depth / 2 - 0.22, width, h + 0.32, depth)
+        s.box(0x45586a, 0, h + 0.035, -depth / 2 - 0.16, width, 0.19, depth + 0.12)
+        if (detail || venue) frontage(s, venue?.name ?? sign?.[2].slice(0, 18) ?? '便利店', color, venue)
+        if (h > 6) {
+          s.box(0x4a606b, 0, 5.83, -0.14, width - 0.33, 2.21, 0.11)
+          const panels = lot.signs.filter((b) => b[2] !== venue?.name).slice(0, 3)
+          panels.forEach((info, i) => {
+            const w = 10.66 / panels.length
+            const name = info[2].slice(0, 14)
+            if (detail)
+              s.add(
+                decal(
+                  lettering(name, 'white', css(palette[info[3]] ?? 0x164163), 384, 96),
+                  -5.33 + w * (i + 0.5),
+                  5.75,
+                  -0.045,
+                  w - 0.13,
+                  1.05
+                )
+              )
           })
         }
       } else {
@@ -316,25 +344,28 @@ export function facadesOn(road: Road, s: Shapes, lit: Shapes, detail: boolean) {
         lit.at(x, y, z, yaw, () => building(s, lit, rand, width, depth, floors, detail, lot.frontage, venue, area))
       }
       if (!detail) return
-      const tx = width*.435
-      if (area !== 0 || rand() > 0.44) {
+      const tx = width * 0.435
+      if (streetTree(lot)) {
         s.box(0x8a8777, tx, 0.252, 3.12, 1.82, 0.32, 1.51)
         tree(s, tx, 0.34, 3.12, area === 1 ? 7.7 + rand() * 2.6 : 4.4 + rand() * 3, seed)
       }
-      if (seed % 3 === 0) {
-        lamp(s, -7.4, 3.1)
-        lit.at(x, y, z, yaw, () => lit.box(0xffeb96, -7.4, 7.69, 5.52, 0.45, 0.053, 1.11))
-      } else {
-        s.box(LAMP, -7.44, 0.65, 3.09, 0.68, 1.11, 0.69)
-        s.box(0x40a764, -7.44, 1.13, 3.09, 0.72, 0.144, 0.73)
+      if (streetPost(lot)) {
+        if (seed % 3 === 0) {
+          lamp(s, -7.42, 3.1)
+          lit.at(x, y, z, yaw, () => lit.box(0xffeb96, -7.42, 7.69, 5.52, 0.45, 0.053, 1.11))
+        } else {
+          s.box(LAMP, -7.42, 0.65, 3.1, 0.68, 1.11, 0.69)
+          s.box(0x40a764, -7.42, 1.13, 3.1, 0.72, 0.144, 0.73)
+        }
       }
-      if (area === 0 && !venue)
+      if (area === 0 && !venue && !lot.facility)
         for (let n = 0; n < 3; n++) s.box(n % 2 ? 0xca7030 : 0x9b5422, -4 + n, 0.51, 0.76, 0.95, 0.91, 1.33)
-      if (area === 4 && !venue) bushes(s, -1, 0.29, 0.7, 8, seed)
+      if (area === 4 && !venue && !lot.facility) bushes(s, -1, 0.29, 0.7, 8, seed)
       if (!venue && !park && area !== 0 && seed % 8 === 2) s.at(-4.9, 0.14, 1.41, 0, () => parkedBikes(s, 4))
     })
   }
   if (
+    !isXuhui &&
     detail &&
     !road.crest &&
     road.len > 88 &&
@@ -343,13 +374,10 @@ export function facadesOn(road: Road, s: Shapes, lit: Shapes, detail: boolean) {
     const stop = point(road, road.len * 0.69, road.half + 3.62)
     s.at(stop.x, height(road, road.len * 0.69), stop.z, Math.atan2(road.uz, -road.ux), () => busStop(s, road.name))
   }
-  if (detail && !road.crest&&!isXuhui) s.at(road.a.x, 0, road.a.z, Math.atan2(road.ux, road.uz), () => streetDetail(s, road))
-  if(detail&&isXuhui) {
-    const planted=lotsOn(road)
-    for(let t=25;t<road.len-19;t+=14)for(const k of [-1,1]){
-      if(planted.some(l=>l.side===k&&Math.abs(l.t-t)<8.3))continue
-      const p=point(road,t,k*(road.half+2.76))
-      tree(s,p.x,height(road,t)+.09,p.z,road.kind==='avenue'?8.5:6.8,Math.floor(t*91)+road.id)
-    }
+  if (detail && !road.crest && !isXuhui)
+    s.at(road.a.x, 0, road.a.z, Math.atan2(road.ux, road.uz), () => streetDetail(s, road))
+  if (detail && isXuhui) {
+    for (const { x, z, t } of vergeTrees(road))
+      tree(s, x, height(road, t) + 0.09, z, road.kind === 'avenue' ? 8.5 : 6.8, Math.floor(t * 91) + road.id)
   }
 }

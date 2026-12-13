@@ -94,7 +94,7 @@ export class Sky {
     this.sun.position.copy(this.offset).add(target)
   }
 
-  time(hour: number, rain: number) {
+  time(hour: number, rain: number, storm = false) {
     const duskAmount = clamp((Math.abs(hour - 12.25) - 4.5) / 1.65, 0, 1)
     const dark = (this.darkness = clamp((Math.abs(hour - 12.25) - 6.15) / 1.26, 0, 1))
     const mix = (target: T.Color, i: number) =>
@@ -102,7 +102,7 @@ export class Sky {
         .set(day[i])
         .lerp(this.temp.set(dusk[i]), duskAmount)
         .lerp(this.temp.set(night[i]), dark)
-        .lerp(this.temp.set(0x71879f), rain * 0.62)
+        .lerp(this.temp.set(storm ? 0x516681 : 0x71879f), rain * (storm ? 0.87 : 0.62))
     const uni = this.dome.material.uniforms
     mix(uni.zenith.value, 0)
     mix(uni.horizon.value, 1)
@@ -111,6 +111,10 @@ export class Sky {
     mix(this.hemi.groundColor, 4)
     this.hemi.intensity = 2.08 - dark * 1.03 - rain * 0.26
     this.sun.intensity = (2.28 - dark * 1.8) * (1 - rain * 0.78)
+    if (storm) {
+      this.clouds.visible = rain < 0.55
+      this.hemi.intensity += rain * 0.39
+    } else this.clouds.visible = true
     this.fog.color.copy(uni.horizon.value).lerp(uni.zenith.value, 0.105)
     this.fog.far = 261 - rain * 77 - dark * 62
     uni.sunColor.value.copy(this.sun.color).multiplyScalar(1 - rain * 0.83)

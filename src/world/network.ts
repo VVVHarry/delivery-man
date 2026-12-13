@@ -1,5 +1,5 @@
 import { clamp, distance, PI, seeded, type Point } from '../core/math'
-import { isXuhui,xuhui } from './selection'
+import { isXuhui, xuhui } from './selection'
 
 // Indices only identify parcels. All movement, routing, scenery and map geometry
 // work in metres along the same (not necessarily axis-aligned) road segments.
@@ -83,8 +83,8 @@ const spans = new Map([
   [2, '外卖大桥'],
   [8, '东大桥'],
 ])
-export const WIDTH = isXuhui?4160:columns.at(-1)!,
-  DEPTH = isXuhui?6790:rows.at(-1)!,
+export const WIDTH = isXuhui ? 4160 : columns.at(-1)!,
+  DEPTH = isXuhui ? 6790 : rows.at(-1)!,
   BANK = 94
 export const LANE = 5.35
 export type RoadKind = 'alley' | 'street' | 'avenue' | 'bridge'
@@ -172,135 +172,159 @@ export class StreetNetwork {
   }
   constructor(doors: Map<number, number[]>) {
     const rand = seeded(85931)
-    if(isXuhui){
-      this.nodes=xuhui.nodes.map(([x,z],id)=>({id,x,z,i:Math.round(x/94),j:Math.round(z/94)+100,roads:[],radius:0,stop:0,lights:false,police:null}))
-      for(const [from,to,name,grade] of xuhui.roads){
-        const a=this.nodes[+from],b=this.nodes[+to]
-        const kind:RoadKind=grade===2?'avenue':grade===1?'street':'alley'
-        this.link(a,b,Math.abs(b.z-a.z)>Math.abs(b.x-a.x),kind,String(name),false,new Map(),rand)
+    if (isXuhui) {
+      this.nodes = xuhui.nodes.map(([x, z], id) => ({
+        id,
+        x,
+        z,
+        i: Math.round(x / 94),
+        j: Math.round(z / 94) + 100,
+        roads: [],
+        radius: 0,
+        stop: 0,
+        lights: false,
+        police: null,
+      }))
+      for (const [from, to, name, grade] of xuhui.roads) {
+        const a = this.nodes[+from],
+          b = this.nodes[+to]
+        const kind: RoadKind = grade === 2 ? 'avenue' : grade === 1 ? 'street' : 'alley'
+        this.link(a, b, Math.abs(b.z - a.z) > Math.abs(b.x - a.x), kind, String(name), false, new Map(), rand)
       }
-    }else {
-    for (let j = -12; j <= 12; j++)
-      if (j)
-        for (let i = -15; i <= 15; i++) {
-          // Long avenues converge towards the two embankments. The first few
-          // blocks of the tutorial remain straight, so the shop sign is in sight.
-          const river = Math.abs(j) === 1
-          const central = i === 0 && j >= -7 && j <= -4
-          const bend = Math.sin(j * 0.56 + i * 0.22) * 42 + Math.cos(i * 0.35 + j * 0.29) * 26
-          const x =
-            columns[i + 15] +
-            (central || river || Math.abs(i) === 15
-              ? 0
-              : Math.round(bend * (i === 0 || Math.abs(i) === 1 ? 0.44 : 1) + rand() * 21 - 10))
-          const z =
-            rows[j + 12] +
-            Math.round((bends[i + 15] * (12 - Math.abs(j))) / 11) +
-            (river || central || Math.abs(j) === 12
-              ? 0
-              : Math.round(
-                  Math.sin(i * 0.51 + j * 0.37) * Math.min(48, (Math.abs(j) - 1) * 10) + rand() * 22 - 11
-                ))
-          const n: Junction = {
-            x,
-            z,
-            i,
-            j,
-            id: this.nodes.length,
-            roads: [],
-            radius: 0,
-            stop: 0,
-            lights: false,
-            police: null,
+    } else {
+      for (let j = -12; j <= 12; j++)
+        if (j)
+          for (let i = -15; i <= 15; i++) {
+            // Long avenues converge towards the two embankments. The first few
+            // blocks of the tutorial remain straight, so the shop sign is in sight.
+            const river = Math.abs(j) === 1
+            const central = i === 0 && j >= -7 && j <= -4
+            const bend = Math.sin(j * 0.56 + i * 0.22) * 42 + Math.cos(i * 0.35 + j * 0.29) * 26
+            const x =
+              columns[i + 15] +
+              (central || river || Math.abs(i) === 15
+                ? 0
+                : Math.round(bend * (i === 0 || Math.abs(i) === 1 ? 0.44 : 1) + rand() * 21 - 10))
+            const z =
+              rows[j + 12] +
+              Math.round((bends[i + 15] * (12 - Math.abs(j))) / 11) +
+              (river || central || Math.abs(j) === 12
+                ? 0
+                : Math.round(
+                    Math.sin(i * 0.51 + j * 0.37) * Math.min(48, (Math.abs(j) - 1) * 10) + rand() * 22 - 11
+                  ))
+            const n: Junction = {
+              x,
+              z,
+              i,
+              j,
+              id: this.nodes.length,
+              roads: [],
+              radius: 0,
+              stop: 0,
+              lights: false,
+              police: null,
+            }
+            this.nodes.push(n)
+            this.byKey.set(nodeKey(i, j), n)
           }
-          this.nodes.push(n)
-          this.byKey.set(nodeKey(i, j), n)
+      const candidates: {
+        a: Junction
+        b: Junction
+        vertical: boolean
+        kind: RoadKind
+        name: string
+        omit: boolean
+        diagonal: boolean
+      }[] = []
+      for (const a of this.nodes)
+        for (const vertical of [false, true]) {
+          const { i, j } = a
+          if (vertical ? j === 12 : i === 15) continue
+          const bridge = vertical && j === -1
+          if (bridge && !spans.has(i)) continue
+          const b = this.node(i + Number(!vertical), j + (bridge ? 2 : Number(vertical)))
+          const key = edgeKey(i, j, vertical)
+          const protectedLink =
+            doors.has(key) ||
+            bridge ||
+            (vertical ? i === 0 || i % 5 === 0 : Math.abs(j) === 1 || j % 4 === 0 || j === -5)
+          const major = vertical ? [-10, -5, 5, 8, 12].includes(i) : [-9, -5, -1, 1, 5, 9].includes(j)
+          const kind = bridge
+            ? 'bridge'
+            : major
+              ? 'avenue'
+              : (vertical && i === 0) || doors.has(key) || rand() > 0.36
+                ? 'street'
+                : 'alley'
+          candidates.push({
+            a,
+            b,
+            vertical,
+            kind,
+            name: bridge ? spans.get(i)! : vertical ? avenues[i + 15] : streets[j + 12],
+            omit: !protectedLink && rand() < 0.32,
+            diagonal: false,
+          })
         }
-    const candidates: {
-      a: Junction
-      b: Junction
-      vertical: boolean
-      kind: RoadKind
-      name: string
-      omit: boolean
-      diagonal: boolean
-    }[] = []
-    for (const a of this.nodes)
-      for (const vertical of [false, true]) {
+      // Keep T junctions, courtyards and long uninterrupted blocks without
+      // isolating a shop or creating a cul-de-sac at the edge of the world.
+      const degree = new Int16Array(this.nodes.length)
+      for (const c of candidates) {
+        degree[c.a.id]++
+        degree[c.b.id]++
+      }
+      for (const c of candidates) {
+        if (c.omit && degree[c.a.id] > 2 && degree[c.b.id] > 2) {
+          degree[c.a.id]--
+          degree[c.b.id]--
+          continue
+        }
+        this.link(c.a, c.b, c.vertical, c.kind, c.name, false, doors, rand)
+      }
+      for (const a of this.nodes) {
         const { i, j } = a
-        if (vertical ? j === 12 : i === 15) continue
-        const bridge = vertical && j === -1
-        if (bridge && !spans.has(i)) continue
-        const b = this.node(i + Number(!vertical), j + (bridge ? 2 : Number(vertical)))
-        const key = edgeKey(i, j, vertical)
-        const protectedLink =
-          doors.has(key) ||
-          bridge ||
-          (vertical ? i === 0 || i % 5 === 0 : Math.abs(j) === 1 || j % 4 === 0 || j === -5)
-        const major = vertical ? [-10, -5, 5, 8, 12].includes(i) : [-9, -5, -1, 1, 5, 9].includes(j)
-        const kind = bridge
-          ? 'bridge'
-          : major
-            ? 'avenue'
-            : (vertical && i === 0) || doors.has(key) || rand() > 0.36
-              ? 'street'
-              : 'alley'
-        candidates.push({
-          a,
-          b,
-          vertical,
-          kind,
-          name: bridge ? spans.get(i)! : vertical ? avenues[i + 15] : streets[j + 12],
-          omit: !protectedLink && rand() < 0.32,
-          diagonal: false,
-        })
+        if (i === 15 || j === 12 || j === -1 || rand() > 0.175) continue
+        const b = this.node(i + 1, j + 1),
+          c = this.node(i + 1, j),
+          d = this.node(i, j + 1)
+        if (
+          [a, b, c, d].some((n) => n.roads.some((r) => r.diagonal || doors.has(edgeKey(r.a.i, r.a.j, r.vertical))))
+        )
+          continue
+        if (Math.min(c.x - a.x, b.x - d.x, d.z - a.z, b.z - c.z) < 91) continue
+        const [p, q] = rand() < 0.5 ? [a, b] : [c, d]
+        this.link(p, q, false, 'alley', i < 0 ? '海棠弄' : '柳林斜路', true, doors, rand)
       }
-    // Keep T junctions, courtyards and long uninterrupted blocks without
-    // isolating a shop or creating a cul-de-sac at the edge of the world.
-    const degree = new Int16Array(this.nodes.length)
-    for (const c of candidates) {
-      degree[c.a.id]++
-      degree[c.b.id]++
-    }
-    for (const c of candidates) {
-      if (c.omit && degree[c.a.id] > 2 && degree[c.b.id] > 2) {
-        degree[c.a.id]--
-        degree[c.b.id]--
-        continue
-      }
-      this.link(c.a, c.b, c.vertical, c.kind, c.name, false, doors, rand)
-    }
-    for (const a of this.nodes) {
-      const { i, j } = a
-      if (i === 15 || j === 12 || j === -1 || rand() > 0.175) continue
-      const b = this.node(i + 1, j + 1),
-        c = this.node(i + 1, j),
-        d = this.node(i, j + 1)
-      if (
-        [a, b, c, d].some((n) => n.roads.some((r) => r.diagonal || doors.has(edgeKey(r.a.i, r.a.j, r.vertical))))
-      )
-        continue
-      if (Math.min(c.x - a.x, b.x - d.x, d.z - a.z, b.z - c.z) < 91) continue
-      const [p, q] = rand() < 0.5 ? [a, b] : [c, d]
-      this.link(p, q, false, 'alley', i < 0 ? '海棠弄' : '柳林斜路', true, doors, rand)
-    }
     }
     for (const n of this.nodes) {
       n.radius = Math.max(...n.roads.map((r) => r.half)) + 0.7
       n.stop = n.radius + 3.2
-      if(n.roads.length>=3) {
-        let extent=n.stop
-        for(const a of n.roads)for(const b of n.roads)if(a!==b){
-          const cos=(a.ux*b.ux+a.uz*b.uz)*departure(a,n)*departure(b,n)
-          if(cos>.08)extent=Math.max(extent,3.14+(b.half+cos*a.half)/Math.sqrt(1-cos*cos))
-        }
-        n.stop=Math.min(extent,25,...n.roads.map(r=>r.len*.42))
+      if (n.roads.length >= 3) {
+        let extent = n.stop
+        for (const a of n.roads)
+          for (const b of n.roads)
+            if (a !== b) {
+              const cos = (a.ux * b.ux + a.uz * b.uz) * departure(a, n) * departure(b, n)
+              if (cos > 0.08) extent = Math.max(extent, 3.14 + (b.half + cos * a.half) / Math.sqrt(1 - cos * cos))
+            }
+        n.stop = Math.min(extent, 25, ...n.roads.map((r) => r.len * 0.42))
       }
       const main = n.roads.some((r) => r.kind === 'avenue' || r.kind === 'bridge')
       n.lights = n.roads.length >= 3 && !n.roads.some((r) => r.diagonal) && (main || rand() < 0.49)
-      const first = isXuhui?n.x===795&&n.z===-3544:n.i === 0 && n.j === -5
+      const first = isXuhui ? n.x === 795 && n.z === -3544 : n.i === 0 && n.j === -5
       if (n.lights && (first || rand() < 0.17)) n.police = first || rand() < 0.52 ? 'patrol' : 'officer'
     }
+    const more = seeded(61024)
+    const extra = this.nodes.filter((n) => !!n.police).length
+    this.nodes
+      .filter((n) => n.lights && !n.police)
+      .map((n) => ({ n, rank: more() }))
+      .sort((a, b) => a.rank - b.rank)
+      .slice(0, extra)
+      .forEach(({ n }) => {
+        n.police = more() < 0.44 ? 'patrol' : 'officer'
+      })
     // At oblique junctions the next street can still overlap the bike lane
     // farther than the usual 18 m. Trim both physical and visible rail ends.
     for (const r of this.roads) {
@@ -318,14 +342,15 @@ export class StreetNetwork {
       r.rails = r.rails
         .map(([lo, hi]): [number, number] => [Math.max(start, lo), Math.min(finish, hi)])
         .filter(([lo, hi]) => hi - lo > 4)
-      if(isXuhui) {
+      if (isXuhui) {
         // OSM can represent the two sides of a boulevard as distinct ways.
         // Don't put a generated separator through another carriageway.
-        r.rails=r.rails.filter(([lo,hi])=>{
-          for(let t=lo;t<hi+2;t+=2)for(const side of [-1,1]){
-            const pos=point(r,Math.min(hi,t),r.separator*side)
-            if(this.nearby(pos).some(o=>o!==r&&roadDistance(o,pos)<o.half+2))return false
-          }
+        r.rails = r.rails.filter(([lo, hi]) => {
+          for (let t = lo; t < hi + 2; t += 2)
+            for (const side of [-1, 1]) {
+              const pos = point(r, Math.min(hi, t), r.separator * side)
+              if (this.nearby(pos).some((o) => o !== r && roadDistance(o, pos) < o.half + 2)) return false
+            }
           return true
         })
       }

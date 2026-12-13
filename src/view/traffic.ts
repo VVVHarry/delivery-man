@@ -6,21 +6,19 @@ import { motor, type Agent, type Kind } from '../sim/traffic'
 import { network } from '../world/city'
 import { departure, fromNode, height, slope } from '../world/network'
 import { signalAt } from '../world/signals'
-import { car, cyclist, officer, otherRider, patrolCar, person, truck } from './people'
-import { decal, ink, shadow, Shapes } from './shapes'
+import { car, cyclist, officer, otherRider, patrolCar, poseActor, truck, walker, walkerKind } from './people'
+import { Pelican } from './pelican'
+import { decal, ink, Shapes } from './shapes'
 
 const paints = [0xf6d042, 0xfaf4ea, 0x36acb0, 0xe54f32, 0x355c86, 0x9bb1cc, 0xf4a854]
-function model(kind: Kind, i: number) {
+function model(a: Agent, storm: boolean) {
+  const kind: Kind = a.kind,
+    i = a.id
   const color = paints[i % paints.length]
-  if (kind === 'courier') return otherRider()
-  if (kind === 'cycle') return cyclist(color)
+  if (kind === 'courier') return otherRider(storm)
+  if (kind === 'cycle') return a.pelican ? new Pelican(true) : cyclist(color)
   if (kind === 'truck') return truck(color)
-  if (kind === 'foot') {
-    const s = new Shapes()
-    person(s, i, undefined, i % 2 ? 0.128 : -0.138)
-    s.add(shadow(0, 0.008, 0, 1.12, 1.2))
-    return s.finish()
-  }
+  if (kind === 'foot') return walker(a)
   return car(color, kind === 'van')
 }
 function lights(front: boolean, big: boolean) {
@@ -58,8 +56,8 @@ class ActorMesh {
   head?: T.Group
   brake?: T.Group
   beam?: T.Group
-  constructor(a: Agent) {
-    this.body = model(a.kind, a.id)
+  constructor(a: Agent, storm: boolean) {
+    this.body = model(a, storm)
     if (motor(a)) {
       const big = a.kind === 'truck'
       this.head = lights(true, big)
@@ -68,22 +66,21 @@ class ActorMesh {
       this.body.add(this.head, this.brake, this.beam)
     }
   }
-  draw(a: Agent, dark: boolean, t: number) {
+  draw(a: Agent, dark: boolean, t: number, game: Session, dt: number) {
     this.actor = a
     const foot = a.kind === 'foot'
     const s = a.dir === 1 ? a.s : a.road.len - a.s
     const y = height(a.road, s)
     this.body.visible = true
-    this.body.position.set(
-      a.x,
-      y + (foot ? (a.arc ? 0.003 : 0.143) + Math.abs(Math.sin(t * 5.13 + a.id)) * 0.047 : 0.009),
-      a.z
-    )
-    this.body.rotation.set(
-      a.arc ? 0 : slope(a.road, s) * a.dir,
-      -a.yaw + (foot ? PI : 0),
-      foot ? Math.sin(t * 5.13 + a.id) * 0.036 : 0,
-      'YXZ'
+    poseActor(
+      this.body,
+      a,
+      game.player,
+      foot,
+      y + (foot && !a.arc ? 0.143 : 0.009),
+      t,
+      dt,
+      a.arc ? 0 : slope(a.road, s) * a.dir
     )
     if (this.head && this.brake && this.beam) {
       const blink = a.flash > 0.57 || (a.flash > 0.04 && a.flash < 0.32)
@@ -96,11 +93,11 @@ class ActorMesh {
 
 export class Traffic {
   group = new T.Group()
-  private meshes = new Map<Kind, ActorMesh[]>()
+  private meshes = new Map<string, ActorMesh[]>()
   private patrols: { officer: T.Group; vehicle: T.Group; red: T.Group; blue: T.Group }[] = []
   private signals = network.nodes.filter((n) => n.lights)
   private bulbs = new T.InstancedMesh(new T.CircleGeometry(0.374, 16), new T.MeshBasicMaterial(), 280)
-  private countdowns:T.Mesh[]=[]
+  private countdowns: T.Mesh[] = []
   private red = new T.Color(0xff351c)
   private green = new T.Color(0x32ffa4)
   private matrix = new T.Matrix4()
@@ -108,7 +105,7 @@ export class Traffic {
     this.bulbs.frustumCulled = false
     this.group.add(this.bulbs)
   }
-  update(game: Session) {
+  update(game: Session, dt: number) {
     const p = game.player,
       hour = hourOf(game.now)
     const time = motionTime(game.now)
@@ -120,15 +117,16 @@ export class Traffic {
           m.body.visible = false
         }
     for (const a of visible) {
-      const list = this.meshes.get(a.kind) ?? []
+      const key = a.kind + walkerKind(a) + (a.kind === 'courier' && game.data.storm ? 'loaded' : '')
+      const list = this.meshes.get(key) ?? []
       let m = list.find((m) => m.actor === a) ?? list.find((m) => !m.actor)
       if (!m) {
-        m = new ActorMesh(a)
+        m = new ActorMesh(a, game.data.storm)
         list.push(m)
         this.group.add(m.body)
-        this.meshes.set(a.kind, list)
+        this.meshes.set(key, list)
       }
-      m.draw(a, hour < 6 || hour > 18.5, time)
+      m.draw(a, game.data.storm || hour < 6 || hour > 18.5, time, game, dt)
     }
     let bulb = 0,
       police = 0
@@ -137,23 +135,28 @@ export class Traffic {
       for (const r of n.roads) {
         const d = departure(r, n),
           yaw = Math.atan2(r.ux * d, r.uz * d)
-        const { red,left } = signalAt(n, r.vertical, game.now)
+        const { red, left } = signalAt(n, r.vertical, game.now)
         const center = fromNode(r, n, -n.radius - 0.063, -3.24)
-        const num=Math.ceil(left)
-        const display=ink(`count-${num}-${red}`,128,110,ctx=>{
-          ctx.fillStyle='#131c23';ctx.fillRect(0,0,128,110)
-          ctx.font='bold 94px monospace';ctx.textAlign='center';ctx.fillStyle=red?'#ff5939':num<=3?'#ffcc31':'#4ff49b'
-          ctx.fillText(String(num).padStart(2,'0'),64,89)
+        const num = Math.ceil(left)
+        const display = ink(`count-${num}-${red}`, 128, 110, (ctx) => {
+          ctx.fillStyle = '#131c23'
+          ctx.fillRect(0, 0, 128, 110)
+          ctx.font = 'bold 94px monospace'
+          ctx.textAlign = 'center'
+          ctx.fillStyle = red ? '#ff5939' : num <= 3 ? '#ffcc31' : '#4ff49b'
+          ctx.fillText(String(num).padStart(2, '0'), 64, 89)
         })
-        if(!this.countdowns[bulb]){
-          const mesh=decal(display,0,0,0,1.068,.87)
-          this.countdowns.push(mesh);this.group.add(mesh)
+        if (!this.countdowns[bulb]) {
+          const mesh = decal(display, 0, 0, 0, 1.068, 0.87)
+          this.countdowns.push(mesh)
+          this.group.add(mesh)
         }
-        const counter=this.countdowns[bulb]
-        counter.visible=true;counter.material=display
-        counter.position.set(center.x,5.33,center.z)
-        counter.rotation.y=yaw
-        this.matrix.makeRotationY(yaw).setPosition(center.x, 5.33+(red?1.02:-1.02), center.z)
+        const counter = this.countdowns[bulb]
+        counter.visible = true
+        counter.material = display
+        counter.position.set(center.x, 5.33, center.z)
+        counter.rotation.y = yaw
+        this.matrix.makeRotationY(yaw).setPosition(center.x, 5.33 + (red ? 1.02 : -1.02), center.z)
         this.bulbs.setMatrixAt(bulb, this.matrix)
         this.bulbs.setColorAt(bulb++, red ? this.red : this.green)
       }
@@ -201,7 +204,7 @@ export class Traffic {
     for (let i = police; i < this.patrols.length; i++)
       this.patrols[i].officer.visible = this.patrols[i].vehicle.visible = false
     this.bulbs.count = bulb
-    for(let i=bulb;i<this.countdowns.length;i++)this.countdowns[i].visible=false
+    for (let i = bulb; i < this.countdowns.length; i++) this.countdowns[i].visible = false
     this.bulbs.instanceMatrix.needsUpdate = true
     if (this.bulbs.instanceColor) this.bulbs.instanceColor.needsUpdate = true
   }

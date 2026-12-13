@@ -67,7 +67,7 @@ function box(s: Shapes) {
   })
 }
 
-function chassis(s: Shapes) {
+function chassis(s: Shapes, cockpit = false) {
   wheel(s, -0.65)
   wheel(s, 0.651)
   // Rear swing arm, motor and twin springs.
@@ -104,14 +104,17 @@ function chassis(s: Shapes) {
   s.soft(GOLD, 0, 0.63, -0.539, 0.477, 0.59, 0.108, 0.048, 0.166)
   s.soft(YELLOW, 0, 0.549, -0.672, 0.244, 0.14, 0.494, 0.066, -0.067)
   s.cyl(NAVY, 0, 0.995, -0.482, 0.082, 0.225, 10, 1, 0.176)
-  s.soft(YELLOW, 0, 1.112, -0.5, 0.434, 0.192, 0.235, 0.08, -0.27)
-  s.soft(NAVY, 0, 1.139, -0.437, 0.338, 0.158, 0.163, 0.06, -0.43)
-  s.soft(0x76b5cc, 0, 1.166, -0.407, 0.289, 0.115, 0.122, 0.043, -0.43)
+  if (!cockpit) {
+    s.soft(YELLOW, 0, 1.112, -0.5, 0.434, 0.192, 0.235, 0.08, -0.27)
+    s.soft(NAVY, 0, 1.139, -0.437, 0.338, 0.158, 0.163, 0.06, -0.43)
+    s.soft(0x76b5cc, 0, 1.166, -0.407, 0.289, 0.115, 0.122, 0.043, -0.43)
+  }
   s.cyl(CHROME, 0, 1.105, -0.626, 0.086, 0.042, 16, 1, PI / 2)
   s.cyl(WHITE, 0, 1.105, -0.651, 0.074, 0.021, 16, 1, PI / 2)
   for (const k of [-1, 1]) {
     s.rod(CHROME, [0.105 * k, 0.278, -0.651], [0.105 * k, 0.795, -0.557], 0.026)
     s.rod(0x445163, [0.105 * k, 0.269, -0.65], [0.105 * k, 0.439, -0.62], 0.038)
+    if (cockpit) continue
     s.rod(NAVY, [0.14 * k, 1.108, -0.482], [0.425 * k, 1.15, -0.403], 0.027)
     s.rod(TIRE, [0.275 * k, 1.131, -0.444], [0.438 * k, 1.154, -0.397], 0.035)
     s.rod(TIRE, [0.23 * k, 1.135, -0.445], [0.282 * k, 1.326, -0.527], 0.012)
@@ -202,9 +205,9 @@ function rider(s: Shapes) {
   )
 }
 
-export function scooter(withRider: boolean) {
+export function scooter(withRider: boolean, cockpit = false) {
   const s = new Shapes()
-  chassis(s)
+  chassis(s, cockpit)
   box(s)
   if (withRider) rider(s)
   s.add(shadow(0, 0.006, 0.09, 1.18, 2.81))

@@ -10,3 +10,12 @@ https://creativecommons.org/publicdomain/zero/1.0/
 directions.mp3 — 31 original Mandarin game prompts synthesized with Fish Audio
 (s3-pro-free), levelled and bundled for offline playback.
 https://fish.audio/
+
+phone.mp3 — 395 game dialogue recordings, generated with Fish Audio s3-pro-free.
+Rider: 外卖小哥 (308d37b3e49e48fb995b50a684f69359). Counter: 温和日常男声.
+Customers: 十六ying, 徐达的暖阳磁性男声, 平静叙述女性, 何麟, 妈妈音（专业1）, 老年男.
+Voice IDs, dialogue and original acting directions: scripts/call_voice.py and scripts/phone_takes.py.
+
+Pelican — original synthesized low grunt and wing rustle (not a field recording).
+Vocal reference: Cornell Lab of Ornithology, American White Pelican, Sounds.
+https://www.allaboutbirds.org/guide/American_White_Pelican/sounds

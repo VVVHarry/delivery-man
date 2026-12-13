@@ -4,7 +4,7 @@ import type { Session } from '../sim/session'
 import { V } from './shapes'
 import { network } from '../world/city'
 
-function chevron() {
+export function chevron() {
   const path = new T.Shape()
   path.moveTo(-0.713, -0.32)
   path.lineTo(0, 0.23)

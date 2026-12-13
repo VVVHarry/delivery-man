@@ -1,17 +1,32 @@
 import { hourOf, raining } from '../core/clock'
 import { angleDiff, clamp, distance, PI, seeded, type Point } from '../core/math'
 import { districtAt, network } from '../world/city'
+import { wallAt } from '../world/land'
 import { departure, fromNode, heading, other, roadDistance, type Junction, type Road } from '../world/network'
 import { signalAt } from '../world/signals'
 import type { Pose } from '../ride/controller'
 
 export type Kind = 'car' | 'van' | 'truck' | 'courier' | 'cycle' | 'foot'
-export type Impact = 'truck' | 'vehicle' | 'rider' | 'kerb' | 'barrier' | 'wall'
+export type Impact = 'truck' | 'vehicle' | 'rider' | 'pedestrian' | 'kerb' | 'barrier' | 'wall' | 'tree'
 export interface Collision {
   kind: Impact
-  minor?:boolean
+  minor?: boolean
   speed: number
   side: number
+  actorId?: number
+  elderly?: boolean
+  normal?: number
+}
+export interface Reaction {
+  age: number
+  fallen: boolean
+  side: number
+}
+export interface Pedestrian extends Pose {
+  id: number
+  elderly: boolean
+  pelican: boolean
+  reaction?: Reaction
 }
 export interface Honk {
   x: number
@@ -25,8 +40,7 @@ interface Arc {
   length: number
   at: number
 }
-export interface Agent extends Pose {
-  id: number
+export interface Agent extends Pedestrian {
   kind: Kind
   halfLength: number
   halfWidth: number
@@ -39,6 +53,8 @@ export interface Agent extends Pose {
   next: Road
   arc?: Arc
   waiting: number
+  jammed: number
+  touching?: boolean
   blocked: boolean
   braking: boolean
   pass: number
@@ -57,9 +73,32 @@ const lane = (r: Road, kind: Kind, outer: boolean) => {
   return 1.93
 }
 
+// Cache a continuous path around planters, guard booths and street trees on
+// each pavement. Start stepping towards the kerb before reaching an obstacle.
+const sidewalks = new Map<number, Float32Array>()
+function walkingOffset(r: Road, dir: number, s: number) {
+  const key = (r.id + 1) * dir
+  let path = sidewalks.get(key)
+  if (!path) {
+    path = new Float32Array(Math.ceil(r.len * 2) + 1)
+    const start = dir > 0 ? r.a : r.b
+    for (let i = 0; i < path.length; i++) {
+      const p = fromNode(r, start, i * 0.5, lane(r, 'foot', false))
+      if (wallAt(p.x, p.z, 0.54)) path[i] = -1.86
+    }
+    for (let i = 1; i < path.length; i++) path[i] = Math.min(path[i], path[i - 1] + 0.29)
+    for (let i = path.length - 2; i >= 0; i--) path[i] = Math.min(path[i], path[i + 1] + 0.29)
+    sidewalks.set(key, path)
+  }
+  const t = clamp(s * 2, 0, path.length - 1),
+    i = Math.floor(t)
+  return path[i] + ((path[i + 1] ?? path[i]) - path[i]) * (t - i)
+}
+
 export function agent(kind: Kind, road: Road, dir: number, s: number, id = 0, outer = false): Agent {
   const l = lane(road, kind, outer)
-  const p = fromNode(road, dir > 0 ? road.a : road.b, s, l)
+  const offset = kind === 'foot' ? walkingOffset(road, dir, s) : 0
+  const p = fromNode(road, dir > 0 ? road.a : road.b, s, l + offset)
   const large = kind === 'truck',
     small = kind === 'courier' || kind === 'cycle',
     foot = kind === 'foot'
@@ -68,6 +107,8 @@ export function agent(kind: Kind, road: Road, dir: number, s: number, id = 0, ou
     ...p,
     id,
     kind,
+    elderly: kind === 'foot' && id % 6 === 2,
+    pelican: false,
     road,
     dir,
     s,
@@ -80,11 +121,12 @@ export function agent(kind: Kind, road: Road, dir: number, s: number, id = 0, ou
     halfWidth: large ? 1.16 : foot ? 0.22 : small ? 0.34 : 0.95,
     next: road,
     waiting: 0,
+    jammed: 0,
     blocked: false,
     braking: false,
     pass: 0,
     mergeAt: 0,
-    offset: 0,
+    offset,
     flash: 0,
     nextHorn: 0,
   }
@@ -112,7 +154,7 @@ function turnArc(a: Agent, n: Junction): Arc {
   const d = departure(a.next, n),
     out = heading(a.next, d)
   const lateral = lane(a.next, a.kind, a.lane > 3 && motor(a))
-  const end = fromNode(a.next, n, n.stop, lateral)
+  const end = fromNode(a.next, n, n.stop, lateral + (a.kind === 'foot' ? walkingOffset(a.next, d, n.stop) : 0))
   const incoming = heading(a.road, a.dir)
   const bend = angleDiff(out, incoming)
   const tangent = clamp(n.stop - Math.tan(bend * 0.5) * (a.lane + lateral) * 0.5, 2, n.stop * 1.6)
@@ -130,6 +172,19 @@ function arcPoint(arc: Arc, u: number) {
 }
 function beginTurn(a: Agent, n: Junction) {
   a.arc = turnArc(a, n)
+  if (!motor(a)) {
+    a.arc.start = { x: a.x, z: a.z }
+    const arc = a.arc
+    for (let t = 0; t < 1; t += 0.32 / arc.length) {
+      const p = arcPoint(arc, t)
+      if (a.road === a.next || wallAt(p.x, p.z, 0.42)) {
+        arc.handle = a.road === a.next ? fromNode(a.road, n, n.stop * 0.65) : { x: n.x, z: n.z }
+        arc.length =
+          (distance(arc.start, arc.handle) + distance(arc.handle, arc.end) + distance(arc.start, arc.end)) * 0.5
+        break
+      }
+    }
+  }
   a.pass = a.offset = a.mergeAt = 0
   a.lane = lane(a.next, a.kind, a.lane > 3 && motor(a))
 }
@@ -149,19 +204,37 @@ function move(a: Agent, dt: number, random: () => number) {
       a.dir = departure(a.road, n)
       a.s = n.stop
       a.arc = undefined
+      if (a.kind === 'foot') a.offset = walkingOffset(a.road, a.dir, a.s)
       a.yaw = heading(a.road, a.dir)
       nextRoad(a, random)
     }
     return
   }
-  a.s += travel
-  if (a.s > a.mergeAt) a.pass = 0
-  const drift = clamp(a.pass - a.offset, -dt * 1.33, dt * 1.33)
+  const next = a.s + travel
+  if (next > a.mergeAt) a.pass = 0
+  const clear = a.kind === 'foot' ? walkingOffset(a.road, a.dir, next) : 0
+  const drift = clamp((clear < 0 ? Math.min(clear, a.pass) : a.pass) - a.offset, -dt * 1.33, dt * 1.33)
+  const lat = (a.lane + a.offset + drift) * a.dir
+  const t = a.dir > 0 ? next : a.road.len - next
+  const x = a.road.a.x + a.road.ux * t - a.road.uz * lat
+  const z = a.road.a.z + a.road.uz * t + a.road.ux * lat
+  if (!motor(a) && (a.pass || Math.abs(a.offset - clear) > 0.05) && wallAt(x, z, a.halfWidth)) {
+    // A sidestep to avoid another person can be obstructed even if the
+    // normal route is clear. Yield sideways rather than walking through it.
+    a.pass = 0
+    const step = clamp(clear - a.offset, -dt * 1.33, dt * 1.33)
+    const p = fromNode(a.road, a.dir > 0 ? a.road.a : a.road.b, a.s, a.lane + a.offset + step)
+    if (!wallAt(p.x, p.z, a.halfWidth)) {
+      a.x = p.x
+      a.z = p.z
+      a.offset += step
+    }
+    return
+  }
+  a.s = next
   a.offset += drift
-  const lat = (a.lane + a.offset) * a.dir
-  const t = a.dir > 0 ? a.s : a.road.len - a.s
-  a.x = a.road.a.x + a.road.ux * t - a.road.uz * lat
-  a.z = a.road.a.z + a.road.uz * t + a.road.ux * lat
+  a.x = x
+  a.z = z
   a.yaw = heading(a.road, a.dir) + clamp(Math.atan2(drift, travel + 0.02), -0.29, 0.29)
   if (a.s >= a.road.len - n.stop) beginTurn(a, n)
 }
@@ -219,19 +292,54 @@ function bypass(a: Agent, actors: Agent[], ahead: number) {
   }
 }
 
+export function pedestrianContact(a: Pedestrian, p: Pose): Collision | undefined {
+  if (a.reaction || Math.abs(p.speed) < 0.22) return
+  const x = p.x - a.x,
+    z = p.z - a.z
+  const r = Math.hypot(x, z)
+  if (r > 0.49) return
+  const vx = p.speed * Math.sin(p.yaw) - a.speed * Math.sin(a.yaw)
+  const vz = -p.speed * Math.cos(p.yaw) + a.speed * Math.cos(a.yaw)
+  const relative = Math.hypot(vx, vz)
+  const normal = r < 0.06 ? relative : -(x * vx + z * vz) / r
+  if (normal <= 0.08) return
+  return {
+    kind: 'pedestrian',
+    actorId: a.id,
+    elderly: a.elderly,
+    speed: relative,
+    normal,
+    side: Math.sign(x * Math.cos(p.yaw) + z * Math.sin(p.yaw)) || 1,
+  }
+}
+
 export function contact(a: Agent, p: Pose): Collision | undefined {
-  if (a.kind === 'foot') return
+  if (a.reaction) return
+  if (a.kind === 'foot') return pedestrianContact(a, p)
   const x = p.x - a.x,
     z = p.z - a.z
   if (Math.abs(x) > 5 || Math.abs(z) > 5) return
   const dx = Math.sin(a.yaw),
     dz = -Math.cos(a.yaw)
   const across = -x * dz + z * dx
-  if (Math.abs(across) > a.halfWidth + 0.37 || Math.abs(x * dx + z * dz) > a.halfLength + 0.47) return
-  const relative = Math.hypot(p.speed * Math.sin(p.yaw) - a.speed * dx, -p.speed * Math.cos(p.yaw) - a.speed * dz)
-  if(relative<.02&&p.speed===0)return
+  const forward = x * dx + z * dz
+  // Rounded corners: passing a mirror or the loose edge of a rider's coat
+  // is not the same as running into the centre of a car door.
+  const width = a.halfWidth - (motor(a) ? 0.045 : 0.055)
+  const length = a.halfLength + (motor(a) ? 0.13 : 0.07)
+  const ax = across - clamp(across, -width, width)
+  const az = forward - clamp(forward, -length, length)
+  const gap = Math.hypot(ax, az)
+  if (gap > 0.244) return
+  const vx = p.speed * Math.sin(p.yaw) - a.speed * dx
+  const vz = -p.speed * Math.cos(p.yaw) - a.speed * dz
+  const relative = Math.hypot(vx, vz)
+  const normal = gap < 0.001 ? relative : -(ax * (-vx * dz + vz * dx) + az * (vx * dx + vz * dz)) / gap
+  if (relative < 0.1 || normal < 0.045) return
   return {
-    minor:!motor(a)&&relative<3.25,
+    minor: relative * 3.6 < 8,
+    actorId: a.id,
+    normal,
     kind: a.kind === 'truck' ? 'truck' : motor(a) ? 'vehicle' : 'rider',
     speed: relative,
     side: Math.sign(across) || 1,
@@ -242,7 +350,7 @@ export function contact(a: Agent, p: Pose): Collision | undefined {
 export class TrafficFlow {
   actors: Agent[] = []
   honks: Honk[] = []
-  private rand = seeded(78644)
+  private rand: () => number
   private center: Point = { x: Infinity, z: Infinity }
   private roads: Road[] = []
   private serial = 0
@@ -250,7 +358,12 @@ export class TrafficFlow {
   private honkCooldown = 0
   private populationIn = 0
   private pressure = 0
-  constructor(private populate = true) {}
+  constructor(
+    private populate = true,
+    seed = 78644
+  ) {
+    this.rand = seeded(seed)
+  }
 
   reset() {
     this.actors = []
@@ -303,7 +416,12 @@ export class TrafficFlow {
         if (dist > 146 || dist < (reset ? (group === 2 ? 6 : 18) : 48)) continue
         if (this.actors.some((b) => distance(a, b) < (group === 2 ? 2.1 : a.halfLength + b.halfLength + 3.1)))
           continue
-        a.cruise *= 0.81 + this.rand() * 0.31
+        a.pelican =
+          (kind === 'foot' || kind === 'cycle') &&
+          this.rand() < (kind === 'foot' ? 0.026 : 0.055) &&
+          !this.actors.some((b) => b.kind === kind && b.pelican)
+        if (a.pelican) a.elderly = false
+        a.cruise *= a.elderly ? 0.72 : 0.81 + this.rand() * 0.31
         a.speed = Math.min(a.cruise, Math.max(0, (r.len - s - end.stop - a.halfLength) * 0.62))
         nextRoad(a, this.rand)
         this.actors.push(a)
@@ -326,15 +444,18 @@ export class TrafficFlow {
     if (a.road.kind === 'alley') target = Math.min(target, 6.55)
     if (remaining < 28 && Math.abs(angleDiff(heading(a.next, departure(a.next, n)), a.yaw)) > 0.74)
       target = Math.min(target, truck ? 4.47 : 6.27)
-    if (a.kind === 'foot') {
-      a.desired = target
-      return
-    }
-
-    let jam = false,
-      blockedByPlayer = false
     const ahead = (p.x - a.x) * dx + (p.z - a.z) * dz
     const side = -(p.x - a.x) * dz + (p.z - a.z) * dx
+    if (a.kind === 'foot') {
+      if (!a.arc && !a.offset && Math.abs(side) < 1.15 && Math.abs(ahead) < 9 && !a.pass) {
+        a.pass = side > 0 ? -0.85 : 0.94
+        a.mergeAt = Math.min(a.road.len - n.stop - 1, a.s + 10)
+      }
+      a.desired = ahead > 0 && ahead < 2.2 && Math.abs(side) < 0.59 ? 0.39 : target
+      return
+    }
+    let jam = false,
+      blockedByPlayer = false
     const separation = a.halfWidth + 0.76
     const close = ahead > -0.35 && ahead < 29 && Math.abs(side) < separation
     if (
@@ -342,20 +463,19 @@ export class TrafficFlow {
       !a.arc &&
       !a.pass &&
       ahead < 0 &&
-      ahead > -12 &&
-      Math.abs(side) < 0.86 &&
+      ahead > -17 &&
+      Math.abs(side) < 0.98 &&
       Math.cos(a.yaw - p.yaw) > 0.84 &&
-      p.speed > a.speed + 0.41 &&
-      a.road.half - a.lane > 1.56
+      p.speed > a.speed + 0.12 &&
+      a.road.half - a.lane > 1.02
     ) {
       // A slower cyclist moves towards the kerb to let the rider through.
-      a.pass = 1.09
-      a.mergeAt = Math.min(a.road.len - goal(a).stop - 5, a.s + 29)
+      a.pass = Math.min(1.18, a.road.half - a.lane - 0.28)
+      a.mergeAt = Math.min(a.road.len - goal(a).stop - 2, a.s + 39)
     }
     if (
-      driving &&
       ahead > 0 &&
-      Math.abs(p.speed) > 1 &&
+      Math.abs(p.speed) > 0.9 &&
       distance(a, p) < 37 &&
       (a.arc || remaining < n.stop + 24 || Math.abs(side) > separation) &&
       conflict(a, p, n, wet)
@@ -388,6 +508,13 @@ export class TrafficFlow {
       if (gap < 6 && b.blocked) jam = true
     }
     a.blocked = jam
+    // At a skew junction the conservative following margins can form a
+    // cycle: each turning vehicle waits for the next one to move. Cars which
+    // already entered on green take turns easing out of the intersection.
+    if (a.arc && !close && target < 0.42 && a.speed < 0.5 && distance(a, p) > a.halfLength + 1.45) {
+      a.jammed += dt
+      if (a.jammed > 2.2 + (a.id % 7) * 0.43) target = 1.17
+    } else a.jammed = 0
     a.waiting = jam && a.speed < 1.4 ? a.waiting + dt : 0
     if (driving && a.waiting > 1.55 && a.nextHorn <= 0) {
       a.flash = 0.81
@@ -403,7 +530,7 @@ export class TrafficFlow {
   }
 
   /** dt is in nominal motion seconds. `now` is the matching game clock. */
-  step(dt: number, now: number, p: Pose, collidable: boolean) {
+  step(dt: number, now: number, p: Pose, collidable: boolean, wet = raining(now), realDt = dt) {
     this.thinkIn -= dt
     this.populationIn -= dt
     this.honkCooldown -= dt
@@ -411,7 +538,6 @@ export class TrafficFlow {
       this.fill(p, now)
       this.populationIn = 0.51
     }
-    const wet = raining(now)
     if (this.thinkIn <= 0) {
       const tick = 0.125 - Math.min(0, this.thinkIn)
       this.thinkIn = 0.125
@@ -420,6 +546,11 @@ export class TrafficFlow {
     let impact: Collision | undefined
     this.pressure = 0
     for (const a of this.actors) {
+      if (a.reaction) {
+        a.reaction.age += realDt
+        if (a.reaction.age < (a.reaction.fallen ? 4.3 : 1.2)) continue
+        a.reaction = undefined
+      }
       let target = a.desired
       const n = goal(a)
       if (!a.arc && n.lights && signalAt(n, a.road.vertical, now).red) {
@@ -433,7 +564,12 @@ export class TrafficFlow {
       a.nextHorn -= dt
       move(a, dt, this.rand)
       if (a.blocked) this.pressure++
-      if (collidable && !impact) impact = contact(a, p)
+      if (collidable) {
+        const hit = contact(a, p)
+        // One incident roll per encounter, not one per overlapping frame.
+        if (hit && !a.touching && !impact) impact = hit
+        a.touching = !!hit
+      } else a.touching = false
     }
     return impact
   }

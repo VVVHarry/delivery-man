@@ -1,18 +1,23 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { MORNING } from '../src/core/clock'
-import { Session } from '../src/sim/session'
+import { bearing, distance } from '../src/core/math'
+import { Session, freshSave } from '../src/sim/session'
+import { outcome } from '../src/sim/incidents'
 import { agent, contact, TrafficFlow } from '../src/sim/traffic'
-import { network, places } from '../src/world/city'
-import { height, point, fromNode, departure, heading } from '../src/world/network'
-import { lotsOn } from '../src/world/land'
+import { network, places, START } from '../src/world/city'
+import { Navigation, roadLength } from '../src/world/navigation'
+import { along, lateral, height, point, fromNode, departure, heading } from '../src/world/network'
+import { lotsOn, passable, streetObjects, wallAt } from '../src/world/land'
 import { crossingResult, redEntry, signalAt } from '../src/world/signals'
 
 const forward = new Set(['KeyW'])
 const n = network.node(0, -5)
 const r = network.edge(0, -5, true)
 const red = MORNING + 125
-const isolated = () => new Session(undefined, undefined, [], new TrafficFlow(false))
+// Keep a randomly assigned kerbside stop from auto-braking a physics fixture.
+const isolated = () =>
+  new Session({ ...freshSave(), online: false, salt: 134 }, undefined, [], new TrafficFlow(false))
 
 test('a near-side right is allowed, but turning after crossing is still a red-light violation', () => {
   const before = fromNode(r, n, n.stop + 0.1, -r.cycle)
@@ -33,12 +38,12 @@ test('same steering input, different timing: a rider turning at the near corner 
     s.advance(red - s.now)
     Object.assign(s.player, fromNode(r, n, n.stop + 1, -r.cycle), { speed: 7.7 })
     s.step(when, 1, forward)
-    s.step(0.72, 1, new Set(['KeyW', 'KeyD']))
+    s.step(0.91, 1, new Set(['KeyW', 'KeyD']))
     s.step(2.5, 1, forward)
     return s
   }
-  const early = turn(0.52),
-    late = turn(2.25)
+  const early = turn((n.stop - n.radius + 0.2) / 7.7),
+    late = turn((n.stop + 2) / 7.7)
   assert.ok(early.player.x > n.x + n.radius)
   assert.equal(early.data.road.crossing, undefined)
   assert.equal(early.data.stats.violations, 0)
@@ -51,7 +56,7 @@ test('red no longer stops the vehicle; the officer intervenes only after a viola
   s.advance(red - s.now)
   Object.assign(s.player, fromNode(r, n, n.stop + 1, -r.cycle), { speed: 7.7 })
   assert.ok(s.light?.red)
-  s.step(2.24, 1, forward)
+  s.step((n.stop + 2) / 7.7, 1, forward)
   assert.ok(s.player.z < n.z && s.player.speed > 7)
   assert.equal(s.data.stats.violations, 1)
   assert.ok(s.data.road.pursuit)
@@ -82,15 +87,18 @@ test('unattended lights do not issue tickets', () => {
 
 test('cruising is below 30, boost is deliberate; a high-speed impact requires getting up and recovery', () => {
   const s = isolated()
-  s.step(2, 1, forward)
+  s.advance(40) // the long acceleration run crosses the first junction on green
+  s.step(2.6, 1, forward)
   assert.ok(s.player.speed * 3.6 <= 30 && s.player.speed * 3.6 >= 25)
   s.step(1, 1, new Set(['KeyW', 'ShiftLeft']))
-  assert.ok(s.player.speed*3.6<=30)
-  for(let i=0;i<22;i++){
-    s.step(.083,1,forward)
-    s.step(.068,1,new Set(['KeyW','ShiftLeft']))
+  assert.ok(s.player.speed * 3.6 <= 30)
+  for (let i = 0; i < 60; i++) {
+    s.step(0.083, 1, forward)
+    s.step(0.068, 1, new Set(['KeyW', 'ShiftLeft']))
+    if (i === 21) assert.ok(s.player.speed * 3.6 > 30 && s.player.speed * 3.6 < 40)
+    assert.ok(s.player.speed * 3.6 <= 50)
   }
-  assert.ok(s.player.speed*3.6>40)
+  assert.ok(s.player.speed * 3.6 > 40)
   assert.ok(s.rider.rushing)
   Object.assign(s.player, point(r, 21, -5.42), { yaw: -Math.PI / 2 })
   s.step(0.2, 1, new Set(['KeyW', 'ShiftLeft']))
@@ -120,7 +128,7 @@ test('drivers brake, queue, sound horns and flash, then take a free passing gap'
     blink = false,
     passed = false
   for (let i = 0; i < 780; i++) {
-    const hit = flow.step(1 / 60, MORNING + i /60, p, true)
+    const hit = flow.step(1 / 60, MORNING + i / 60, p, true)
     assert.equal(hit, undefined)
     waiting ||= flow.blockedCount === 2 && first.speed < 0.5 && second.speed < 0.5
     blink ||= first.flash > 0 && second.waiting > 1
@@ -128,6 +136,30 @@ test('drivers brake, queue, sound horns and flash, then take a free passing gap'
   }
   assert.ok(waiting && blink && passed)
   assert.ok(flow.honks.length > 0)
+})
+
+test('there is no automatic braking for a car and stationary steering follows real time', () => {
+  const s = isolated()
+  const car = agent('car', r, -1, 48, 12)
+  car.speed = car.desired = car.cruise = 0
+  s.traffic.actors = [car]
+  Object.assign(s.player, fromNode(r, r.b, 32, car.lane), { speed: 7.5, yaw: car.yaw })
+  s.step(1.4, 1, forward)
+  assert.ok(s.player.speed > 7.4)
+  s.step(0.8, 1, forward)
+  assert.equal(s.down?.kind, 'vehicle')
+  const a = isolated(),
+    b = isolated(),
+    tap = new Set(['KeyD'])
+  a.step(0.5, 1, tap)
+  b.step(0.5, 4, tap)
+  assert.ok(a.player.yaw > 0.5)
+  assert.ok(Math.abs(a.player.yaw - b.player.yaw) < 0.01)
+  a.player.speed = b.player.speed = 28 / 3.6
+  const curve = new Set(['KeyD', 'KeyW'])
+  a.step(0.086, 1, curve)
+  b.step(0.086, 4, curve)
+  assert.ok(a.player.yaw > 0.01 && Math.abs(a.player.yaw - b.player.yaw) < 0.01)
 })
 
 test('a truck cannot brake in zero distance when the rider suddenly enters its path', () => {
@@ -140,24 +172,121 @@ test('a truck cannot brake in zero distance when the rider suddenly enters its p
   assert.ok(s.down?.severe)
 })
 
-test('two scooters: equal speed alongside is a brush; opposite velocities add',()=>{
-  const courier=agent('courier',r,-1,45)
-  courier.speed=6
-  const player={x:courier.x,z:courier.z,yaw:courier.yaw,speed:5.4}
-  assert.ok(contact(courier,player)?.minor)
-  player.yaw+=Math.PI
-  const incident=contact(courier,player)!
-  assert.equal(incident.minor,false)
-  assert.ok(incident.speed>11)
+test('two scooters: equal speed alongside is a brush; opposite velocities add', () => {
+  const courier = agent('courier', r, -1, 45)
+  courier.speed = 6
+  const player = { x: courier.x, z: courier.z, yaw: courier.yaw, speed: 5.4 }
+  assert.ok(contact(courier, player)?.minor)
+  player.yaw += Math.PI
+  const incident = contact(courier, player)!
+  assert.equal(incident.minor, false)
+  assert.ok(incident.speed > 11)
 })
 
-test('riding against traffic near a staffed junction incurs a separate ticket',()=>{
-  const s=isolated()
-  Object.assign(s.player,fromNode(r,n,44,r.cycle),{speed:6})
-  s.step(2.15,1,forward)
-  assert.equal(s.data.road.pursuit?.offense,'逆行')
-  s.step(3,1,new Set(['Space']))
-  assert.equal(s.data.payroll.traffic,10)
+test('the same impact can unseat either rider; young and elderly pedestrians have different low-speed risks', () => {
+  const hit = { kind: 'rider' as const, speed: 4.1, side: 1 }
+  const theirFall = outcome(hit, false, () => 0.39)
+  const myFall = outcome(
+    hit,
+    false,
+    (() => {
+      const rolls = [0.93, 0.01]
+      return () => rolls.shift()!
+    })()
+  )
+  assert.ok(theirFall.otherDown && !theirFall.riderDown)
+  assert.ok(myFall.riderDown && !myFall.otherDown)
+  const slow = { ...hit, speed: 4 / 3.6, kind: 'pedestrian' as const }
+  assert.equal(outcome(slow, false, () => 0.32).seconds, 0)
+  const elder = outcome({ ...slow, elderly: true }, false, () => 0.32)
+  assert.ok(elder.otherDown && elder.compensation > 0 && elder.seconds > 0)
+  assert.equal(outcome({ ...hit, kind: 'vehicle', speed: 1.9 }, false, () => 0).riderDown, false)
+  assert.equal(outcome({ ...hit, kind: 'vehicle', speed: 8, normal: 0.12 }, false, () => 0.5).riderDown, false)
+})
+
+test('a pedestrian falls visibly and a single compensation and delay apply to the entire round', () => {
+  const s = new Session({ ...freshSave(), salt: 134 }, undefined, [], new TrafficFlow(false))
+  const a = agent('foot', r, -1, 45, 2)
+  s.traffic.actors = [a]
+  Object.assign(s.player, { x: a.x, z: a.z + 0.53, yaw: 0, speed: 6 })
+  s.step(0.09, 1, forward)
+  const injury = s.data.road.incident!
+  assert.ok(injury.otherDown && a.reaction?.fallen)
+  assert.equal(s.data.payroll.repairs, injury.compensation)
+  assert.equal(s.data.stats.income, -injury.compensation)
+  const before = s.now
+  s.interact()
+  assert.ok(!s.locked)
+  assert.equal(s.data.stats.damages, injury.compensation)
+  assert.equal(s.now - before, injury.seconds)
+  assert.ok(s.data.orders.every((o) => o.times.incident >= injury.seconds))
+})
+
+test('a gentle stop at a wall stays solid, and recovery is protected by distance rather than a timer', () => {
+  const s = isolated(),
+    p = places[10]
+  const yaw = bearing(p.stop, p.door)
+  const pose = { x: p.door.x - Math.sin(yaw) * 1.72, z: p.door.z + Math.cos(yaw) * 1.72, yaw }
+  Object.assign(s.player, pose, { speed: 1.4 })
+  s.step(0.45, 1, forward)
+  assert.ok(!s.down && passable(s.player.x, s.player.z))
+  Object.assign(s.player, pose, { speed: 7.5 })
+  s.step(0.45, 1, forward)
+  assert.equal(s.down?.kind, 'wall')
+  s.interact()
+  const crash = { ...s.player }
+  s.advance(20)
+  s.player.speed = 7
+  s.step(0.5, 1, forward)
+  assert.equal(s.down, undefined)
+  assert.ok(distance(crash, s.player) < 0.2 && passable(s.player.x, s.player.z))
+  s.player.yaw = yaw + Math.PI
+  s.step(1.4, 1, forward)
+  assert.ok(distance(crash, s.player) > 2.8)
+  assert.equal(s.data.road.clearFrom, undefined)
+})
+
+test('a pedestrian walks around a tree planter that stops a fast rider', () => {
+  const tree = streetObjects(r).find((o) => o.kind === 'tree')!
+  const t = along(r, tree),
+    dir = Math.sign(lateral(r, tree))
+  const s = isolated(),
+    start = point(r, t, dir * r.cycle)
+  Object.assign(s.player, start, { speed: 9, yaw: bearing(start, tree) })
+  s.step(0.7, 1, forward)
+  assert.equal(s.down?.kind, 'tree')
+  assert.ok(passable(s.player.x, s.player.z))
+  const walker = agent('foot', r, dir, (dir > 0 ? t : r.len - t) - 5)
+  const flow = new TrafficFlow(false)
+  flow.actors.push(walker)
+  const distant = { x: 0, z: 0, yaw: 0, speed: 0 }
+  for (let i = 0; i < 160; i++) {
+    flow.step(1 / 15, MORNING + i / 15, distant, false)
+    assert.ok(!wallAt(walker.x, walker.z, walker.halfWidth))
+  }
+  assert.ok((along(r, walker) - t) * dir > 3)
+})
+
+test('a late one-way notice reroutes around a real link without altering the base road graph', () => {
+  const nav = new Navigation(),
+    target = places[0]
+  nav.update(START, target)
+  const junction = START
+  const shortest = roadLength(junction, target.center)
+  const detour = nav.detour(junction, target, 'oneway')!
+  assert.ok(detour.extra > 0)
+  assert.ok(nav.remaining(junction) > shortest)
+  assert.ok(nav.turns.every((p) => p.street !== detour.street))
+  assert.equal(roadLength(junction, target.center), shortest)
+})
+
+test('riding against traffic near a staffed junction incurs a separate ticket', () => {
+  const s = isolated()
+  Object.assign(s.player, fromNode(r, n, 44, r.cycle), { speed: 6 })
+  s.step(2.15, 1, forward)
+  assert.equal(s.data.road.pursuit?.offense, '逆行')
+  s.step(3, 1, new Set(['Space']))
+  assert.equal(s.data.payroll.traffic, 10)
 })
 
 test('all venues have physical frontages, bridges have a continuous deck, and streets are not uniform', () => {

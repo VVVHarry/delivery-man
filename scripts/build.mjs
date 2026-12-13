@@ -9,6 +9,9 @@ const options = {
   loader: { '.mp3': 'dataurl' },
   format: 'iife',
   target: 'es2020',
+  // Escape embedded shader newlines in the checked-in bundle; retain the
+  // original GLSL strings (including whitespace) at runtime.
+  supported: serve ? {} : { 'template-literal': false },
   outfile: 'assets/game.js',
   minify: !serve,
   legalComments: 'inline',
@@ -30,11 +33,12 @@ if (serve) {
     Promise.all(['game', 'hud', 'panels'].map((name) => text(`styles/${name}.css`))),
     data('assets/mark.svg', 'image/svg+xml'),
     Promise.all(
-      ['three-LICENSE', 'fonts/EXO-OFL', 'fonts/SMILEY-OFL', 'sound/CREDITS', 'apache-2.0', 'cdla-2.0'].map((name) =>
-        text(`assets/${name}.txt`)
+      ['three-LICENSE', 'fonts/EXO-OFL', 'fonts/SMILEY-OFL', 'sound/CREDITS', 'apache-2.0', 'cdla-2.0'].map(
+        (name) => text(`assets/${name}.txt`)
       )
     ),
   ])
+  licences.push(await text('DATA.md'))
   let styles = css.join('\n')
   const fonts = [...styles.matchAll(/\.\.\/(assets\/fonts\/[\w.-]+\.woff2)/g)]
   await Promise.all(
