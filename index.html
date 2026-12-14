@@ -8,6 +8,7 @@
   <link rel="icon" href="./assets/mark.svg">
   <link rel="stylesheet" href="./styles/game.css">
   <link rel="stylesheet" href="./styles/hud.css">
+  <link rel="stylesheet" href="./styles/impact.css">
   <link rel="stylesheet" href="./styles/panels.css">
   <script defer src="./assets/game.js"></script>
 </head>
@@ -83,7 +84,10 @@
   </main>
   <section id="hud" hidden aria-label="跑单界面"></section>
   <section id="panel" hidden role="dialog" aria-modal="true" aria-label="菜单"></section>
-  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="notices">
+    <div id="impact" role="status" aria-live="polite"></div>
+    <div id="toast" role="status" aria-live="polite"></div>
+  </div>
   <div id="loading"><span>正在加载街区</span></div>
   <noscript>需要在浏览器中启用 JavaScript。</noscript>
 </body>

@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { AFTERNOON, CLOSING, DAY, LUNCH, MORNING, speeds } from '../src/core/clock'
-import { Session, freshSave } from '../src/sim/session'
+import { Session, freshSave, type RiderEvent } from '../src/sim/session'
 import { TrafficFlow } from '../src/sim/traffic'
-import { callIndex, monthly, settle, type Access } from '../src/sim/work'
+import { callIndex, monthly, recentPerformance, settle, type Access } from '../src/sim/work'
 import { atYardDoor, enterYard, walkYard } from '../src/sim/yard'
 import { estate } from '../src/sim/estate'
 import { atRoom, HUB, RADIUS, END_Z, elevation, LEVEL } from '../src/sim/inside'
@@ -337,6 +337,75 @@ test('pelican customer stays silent and comes back after a bounded delay', () =>
   assert.equal(s.data.history[0].id, o.id)
 })
 
+test('one collision reports the whole spill, including the prior loss on an already damaged meal', () => {
+  const events: RiderEvent[] = []
+  const s = new Session(
+    { ...freshSave(), salt: 37841 },
+    (_, __, event) => {
+      if (event) events.push(event)
+    },
+    [],
+    new TrafficFlow(false)
+  )
+  const packed = s.data.orders.slice(0, 4)
+  for (const o of packed) Object.assign(o, { food: '汤面', picked: s.now })
+  packed[0].spill = 12
+  const p = places[10]
+  const yaw = bearing(p.stop, p.door)
+  Object.assign(s.player, {
+    x: p.door.x - Math.sin(yaw) * 1.72,
+    z: p.door.z + Math.cos(yaw) * 1.72,
+    yaw,
+    speed: 11.4,
+  })
+  s.step(0.45, 1, w)
+  assert.equal(events.length, 1)
+  assert.equal(events[0].kind, 'spill')
+  const { meals } = events[0]
+  assert.ok(meals.length > 1)
+  assert.equal(meals[0].before, 12)
+  assert.ok(meals[0].total > 12 && meals[0].total <= 100)
+  assert.deepEqual(
+    meals.map((m) => [m.number, m.total]),
+    packed.filter((o) => o.spill).map((o) => [`1-${o.part}`, o.spill])
+  )
+  s.interact()
+  assert.equal(events.length, 1)
+})
+
+test('a skip warns about all expired orders, but only settlement changes the live rates', () => {
+  const events: RiderEvent[] = []
+  const notify = (_: string, __: string, e?: RiderEvent) => {
+    if (e) events.push(e)
+  }
+  const s = new Session({ ...freshSave(), salt: 37841 }, notify, [], new TrafficFlow(false))
+  const d = s.data
+  const [first, second] = d.orders
+  first.deadline = s.now + 4
+  second.deadline = s.now + 8
+  s.advance(12)
+  s.advance(1)
+  assert.equal(events.length, 1)
+  assert.equal(events[0].kind, 'late')
+  assert.deepEqual(
+    events[0].orders.map((o) => o.id),
+    [first.id, second.id]
+  )
+  assert.equal(recentPerformance(d.history).jobs.length, 0)
+
+  Object.assign(first, { picked: s.now, floor: 1, access: 'open', character: 'patient', spill: 60 })
+  reach(s)
+  s.interact()
+  const { late, poor, complaints } = recentPerformance(d.history)
+  assert.deepEqual([late, poor, complaints], [100, 100, 100])
+  assert.equal(events[1].kind, 'review')
+  assert.equal(events[1].delivery.id, first.id)
+  assert.equal(events[1].delivery.review, 2)
+  assert.ok(events[1].delivery.complaint)
+  new Session(structuredClone(d), notify, [], new TrafficFlow(false))
+  assert.equal(events.length, 2)
+})
+
 test('five settled meals trigger a scored review and the remaining order survives a reload', () => {
   const s = newShift()
   assert.equal(s.data.orders.length, 6)
@@ -369,6 +438,9 @@ test('five settled meals trigger a scored review and the remaining order survive
   restored.interact()
   assert.ok(restored.data.orders.length >= 4)
   assert.equal(restored.bags, 0)
+  const live = recentPerformance(restored.data.history)
+  assert.deepEqual([live.jobs.length, live.late, live.poor, live.complaints], [5, 20, 0, 0])
+  assert.deepEqual(restored.data.assessment, result)
 })
 
 test('rare gate and lobby restrictions involve different walks and require waiting for the owner', () => {

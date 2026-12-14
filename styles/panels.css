@@ -100,8 +100,9 @@
 .itinerary{display:flex;gap:.57em;overflow:auto;padding:.42em 0 .75em;scrollbar-width:thin;scrollbar-color:#5883a6 #081a2c}
 .itinerary button{display:grid;gap:.21em;flex:0 0 8.65em;background:#163758;text-align:left;min-height:48px;padding:.5em .65em;min-width:0}
 .itinerary button:first-child{box-shadow:inset .21em 0 var(--yellow)}
-.itinerary b{font:1.06em var(--display);color:var(--mint)}
-.itinerary .collect{color:var(--yellow)}
+.itinerary button:first-child:has(.collect){box-shadow:inset .21em 0 var(--mint)}
+.itinerary b{font:1.06em var(--display);color:var(--yellow)}
+.itinerary .collect{color:var(--mint)}
 .itinerary button:hover:not(:disabled){background:#285174}
 .itinerary span{font-size:.82em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .evaluation{padding:.86em 1.2em;margin-bottom:1.2em;display:flex;gap:.64em 1.3em;flex-wrap:wrap;align-items:center;background:#0b1e38;border-left:.28em solid var(--yellow)}
@@ -164,6 +165,7 @@
 .guide-grid { display: grid; grid-template-columns: 1fr 1.43fr; gap: 5%; }
 .manual { font-size: .94em; }
 .manual .ico { vertical-align: middle; display: inline; margin-inline: .19em; color: var(--yellow); }
+.manual .ico:first-child { color: var(--mint); }
 .manual h3,.about-copy h3, .rest-copy h3 { color: var(--yellow); }
 .bindings { display: grid; grid-template-columns: repeat(2,1fr); font-size: .88em; align-content: start; column-gap: 3%; }
 .bindings div { display: flex; align-items: center; gap: .37em; min-height: 3.55em; padding: .49em 0; border-bottom: 1px solid #a7bfd52e; }

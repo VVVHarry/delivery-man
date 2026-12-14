@@ -51,7 +51,8 @@ export class Guidance {
     this.group.visible = !!target && !session.locked
     if (!target || session.locked) return
     const job = session.current!
-    const tint = job.picked === undefined ? 0xffd323 : 0x29f1ce
+    const tint = job.picked === undefined ? 0x29f1ce : 0xffd323
+    this.trail.material.color.set(tint)
     this.glow.material.color.set(tint)
     this.ring.material.color.set(tint)
     this.ring.position.set(target.stop.x, 0.046, target.stop.z)

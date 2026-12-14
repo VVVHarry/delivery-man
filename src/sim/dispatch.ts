@@ -80,14 +80,13 @@ export interface Round {
 export const targetOf = (order: Order) => places[order.picked === undefined ? order.shop : order.home]
 export const contactFloor = (order: Order) => order.contact?.floor ?? order.floor
 export const orderName = (order: Order) => `${order.batch}-${order.part}`
-export const destination = (o: Order) =>
-  `${places[o.home].name} ${o.floor === 1 || o.access === 'gate' ? '门口' : `${o.building}号楼 ${o.access === 'lobby' ? '门厅' : o.address}`}`
-export const locationOf = (o: Order) => {
-  if (o.picked === undefined) return places[o.shop].name
-  if (contactFloor(o) !== o.floor && o.access === 'open')
-    return `${o.building}号楼 · ${floorName(blockAt(o.home, o.building), contactFloor(o))} 楼`
-  return destination(o)
+export function deliveryUnit(o: Order, floor = o.floor) {
+  if (o.floor === 1 || o.access === 'gate') return '门口'
+  if (o.access === 'lobby') return `${o.building}号楼 门厅`
+  if (floor !== o.floor) return `${o.building}号楼 · ${floorName(blockAt(o.home, o.building), floor)} 楼`
+  return `${o.building}号楼 ${o.address}`
 }
+export const destination = (o: Order) => `${places[o.home].name} ${deliveryUnit(o)}`
 export const instructions = (o: Order) =>
   o.access === 'gate'
     ? '门岗交接'

@@ -1,16 +1,17 @@
 import { dayOf, hourOf, mmss, period, timeOf } from '../core/clock'
 import { clamp, distance, angleDiff, bearing } from '../core/math'
-import { callIndex } from '../sim/work'
+import { callIndex, recentPerformance, REVIEW_INTERVAL } from '../sim/work'
 import { cityName } from '../world/selection'
 import { yardDoor, yardPath } from '../sim/yard'
-import { contactFloor, instructions, destination, locationOf, orderName, type Order } from '../sim/dispatch'
+import { contactFloor, deliveryUnit, instructions, orderName, type Delivery, type Order } from '../sim/dispatch'
 import { currentBlock, onStairs } from '../sim/inside'
 import { floorName } from '../sim/estate'
 import { atLift, carLevel, floorKeys, floorLit, inCar, minFloor } from '../sim/lift'
-import type { Session } from '../sim/session'
+import type { Save, Session } from '../sim/session'
 import { districtAt, network, places } from '../world/city'
 import type { TargetProjection } from '../view/guidance'
-import { icon, type Icon } from './icons'
+import { icon, riderFace, type Icon } from './icons'
+import { allowsMotion, flashMetric, lossMeter, showRateChanges, type RateChange } from './impact'
 import { drawMap, estimate, metres } from './map'
 
 function routeSymbol(turn?: string) {
@@ -32,25 +33,77 @@ const control = (code: string, name: string, ic: Icon, action = code) =>
 const hold = (code: string, name: string, ic: Icon) =>
   `<button data-hold="${code}" aria-label="${name}">${icon(ic)}</button>`
 
-function orderLine(o: Order, active: boolean) {
-  const pickup = o.picked === undefined
-  const drop = pickup ? destination(o) : locationOf(o)
-  const address =
-    o.access !== 'open' || contactFloor(o) !== o.floor || o.floor === 1 ? '' : `${o.building}号楼 ${o.address} · `
-  const place =
-    active && !pickup && address ? `${places[o.home].name}<span> ${o.building}号楼 ${o.address}</span>` : drop
-  return `<button class="ticket ${active ? 'current' : ''} ${pickup ? 'collecting' : 'carrying'} ${o.spill ? 'spilled' : ''}" data-action="order:${o.id}" ${active ? 'aria-current="step"' : ''}>
-    <span class="leg take"><strong>${orderName(o)}</strong><b>取</b><span>${places[o.shop].name}</span>${pickup ? '' : icon('check')}</span>
-    <span class="leg drop"><b>送</b><span>${place}</span>${o.spill ? `<em>洒 ${o.spill}%</em>` : ''}<time id="remain-${o.id}"></time></span>
-    ${active ? `<small>${pickup ? o.food : `<span>${address}</span>${instructions(o)}`}</small>` : ''}
+function orderLine(o: Order | Delivery, active: boolean) {
+  const delivered = 'delivered' in o
+  const pickup = !delivered && o.picked === undefined
+  const shop = places[o.shop].name
+  const home = places[o.home].name
+  const unit = deliveryUnit(o, contactFloor(o))
+  const spill = o.spill
+    ? `<span class="spill-gauge" aria-label="洒出 ${o.spill}%">${icon('spill')}${o.spill}%${lossMeter(o.spill)}</span>`
+    : ''
+  const detail = `${orderName(o)}　${shop} · ${o.food} → ${home} ${unit} · ${instructions(o)}`
+  return `<button class="ticket${active ? ' current' : ''}${delivered ? ' complete' : ''}" title="${detail.replaceAll('"', '&quot;')}"
+    ${delivered ? 'disabled' : `data-action="order:${o.id}"`} ${active ? 'aria-current="step"' : ''}>
+    <span class="leg take ${pickup ? 'next' : 'done'}">
+      <b class="phase" aria-label="${pickup ? '待取' : '已取'}">取</b>
+      <span class="leg-text"><strong>#${orderName(o)}</strong><span class="merchant">${shop}</span><span class="food">${o.food}</span></span>
+    </span>
+    <span class="leg drop ${delivered ? 'done' : pickup ? '' : 'next'}">
+      <b class="phase">送</b>
+      <span class="leg-text"><span class="place"><span>${home}</span><span>${unit}</span></span>
+        ${active && !pickup ? `<small>${instructions(o)}</small>` : ''}
+      </span>
+      ${spill}${delivered ? '<span class="sent">已送达</span>' : `<time id="remain-${o.id}"></time>`}
+    </span>
   </button>`
 }
 
 export function remaining(el: HTMLElement, deadline: number, now: number) {
   const left = deadline - now
+  const text = (left < 0 ? '+' : '') + mmss(left)
+  if (el.textContent === text && el.title) return
   el.classList.toggle('urgent', left <= 45)
-  el.textContent = (left < 0 ? '+' : '') + mmss(left)
+  el.classList.toggle('overdue', left < 0)
+  el.textContent = text
   el.title = left < 0 ? '已超时' : '剩余时间'
+}
+
+type Readings = { accepted: number; late: number; poor: number; complaints: number }
+
+function performanceBoard(d: Save, previous: Readings | undefined, motion: boolean): Readings {
+  const { jobs, late, poor, complaints } = recentPerformance(d.history)
+  const accepted = d.stats.accepted
+  const level = late === 0 ? 0 : late <= 20 ? 1 : late <= 40 ? 2 : 3
+  const board = get('performance')
+  board.dataset.level = String(level)
+  board.title = `本班承接 ${d.stats.accepted} 单 · 最近 ${jobs.length} 单考核：超时占 65%，差评占 20%，投诉占 15%`
+  html(get('face'), riderFace(level))
+  get('sample').textContent = jobs.length ? `近 ${jobs.length} 单` : '待首单'
+  html(
+    get('outcomes'),
+    Array.from({ length: REVIEW_INTERVAL }, (_, i) => {
+      const job = jobs[jobs.length - 1 - i]
+      return `<i class="${!job ? '' : job.late ? 'miss' : 'hit'}"></i>`
+    }).join('')
+  )
+  const changes: RateChange[] = []
+  const animate = allowsMotion(motion)
+  const update = (id: string, n: number, old?: number, label?: string) => {
+    if (old === n) return
+    const value = get(id)
+    value.textContent = n + (label ? '%' : ' 单')
+    value.toggleAttribute('data-bad', !!label && n > 0)
+    if (old === undefined) return
+    if (animate) flashMetric(value, !!label && n > old)
+    if (label) changes.push({ label, from: old, to: n })
+  }
+  update('late-rate', late, previous?.late, '超时率')
+  update('accepted-count', accepted, previous?.accepted)
+  update('poor-rate', poor, previous?.poor, '差评率')
+  update('complaint-rate', complaints, previous?.complaints, '投诉率')
+  if (changes.length) showRateChanges(changes, animate)
+  return { accepted, late, poor, complaints }
 }
 
 export class Hud {
@@ -60,14 +113,14 @@ export class Hud {
   private revision = -1
   private startHint = true
   private overview = false
-  private reviews?: number
+  private readings?: Readings
   private activeTicket?: number
-  feedback(text: string, review: boolean, motion: boolean) {
-    const el = get(review ? 'review-event' : 'skip-event')
+  skipped(seconds: number, motion: boolean) {
+    const el = get('skip-event')
     el.getAnimations().forEach((a) => a.cancel())
-    el.textContent = text
+    el.textContent = `已跳过 ${Math.round(seconds)} 秒`
     el.hidden = false
-    const animate = motion && !matchMedia('(prefers-reduced-motion: reduce)').matches
+    const animate = allowsMotion(motion)
     const animation = el.animate(
       [
         { opacity: animate ? 0 : 1, transform: animate ? 'translateY(10px) scale(.94)' : 'none' },
@@ -94,7 +147,18 @@ export class Hud {
           </button>
           <div id="district"></div>
           <button id="earnings" data-action="record" aria-label="查看本班记录"></button>
-          <div id="review-count"></div><div id="review-event" role="status" hidden></div>
+          <button id="performance" data-action="record">
+            <span class="metric timeliness">
+              <span id="face"></span><span>超时率<small id="sample"></small></span>
+              <strong id="late-rate"></strong>
+            </span>
+            <span id="outcomes" aria-hidden="true"></span>
+            <span class="figures">
+              <span class="metric">本班承接<strong id="accepted-count"></strong></span>
+              <span class="metric">差评率<strong id="poor-rate"></strong></span>
+              <span class="metric">投诉率<strong id="complaint-rate"></strong></span>
+            </span>
+          </button>
           <button id="assessment" data-action="record" hidden></button>
         </div>
         <div id="radio" hidden></div>
@@ -108,8 +172,9 @@ export class Hud {
         <div id="lift-panel" hidden></div>
       </div>
       <div class="tasks">
+        <div id="receipt" hidden></div>
         <button id="manifest" data-action="orders" hidden></button>
-        <div id="task-list"></div>
+        <div id="task-list" role="group" aria-label="本趟取送清单"></div>
       </div>
       <div id="photo" hidden></div>
       <div id="marker" hidden></div>
@@ -138,17 +203,19 @@ export class Hud {
       list.classList.toggle('more-below', list.scrollTop + list.clientHeight < list.scrollHeight - 1)
     list.addEventListener('scroll', fade, { passive: true })
     new ResizeObserver(fade).observe(list)
+    new ResizeObserver(([size]) => {
+      get('marker').style.setProperty('--rail-height', size.contentRect.height + 'px')
+      get('marker').style.setProperty('--rail-width', size.contentRect.width + 'px')
+    }).observe(list.parentElement!)
   }
   reset() {
-    this.reviews = undefined
     this.activeTicket = undefined
+    this.readings = undefined
     get('task-list').scrollTop = 0
-    for (const id of ['review-event', 'skip-event']) {
-      get(id)
-        .getAnimations()
-        .forEach((a) => a.cancel())
-      get(id).hidden = true
-    }
+    get('impact').replaceChildren()
+    const skip = get('skip-event')
+    skip.getAnimations().forEach((a) => a.cancel())
+    skip.hidden = true
     this.startHint = true
     this.overview = false
     this.nextMap = 0
@@ -166,12 +233,6 @@ export class Hud {
       now = d.now,
       job = game.current
     const visiting = d.visit
-    const count = get('review-count')
-    count.hidden = game.free
-    count.textContent = `累计差评　${d.badReviews}`
-    if (this.reviews !== undefined && d.badReviews > this.reviews)
-      this.feedback(`收到差评 +${d.badReviews - this.reviews}`, true, motion)
-    this.reviews = d.badReviews
     const pickup = job?.picked === undefined
     this.root.classList.toggle('indoors', !!visiting)
     this.root.classList.toggle('photograph', game.photoMode)
@@ -199,16 +260,17 @@ export class Hud {
         `<small>${icon('contact')} ${c.name} · 通话中</small><div><b>${i % 2 ? c.name : '周禾'}</b>　${c.lines[i]}</div>`
       )
     }
-    const result = get('phone-result')
-    result.hidden = !d.lastCall
+    const result = get('phone-result'),
+      problem = game.damaged
+    result.hidden = !d.lastCall || game.locked || !!problem || (!!c && !c.resolved)
     if (d.lastCall) html(result, `${icon('contact')}<span>${d.lastCall}</span>`)
-    const problem = game.damaged,
-      damage = get('damage')
+    const damage = get('damage')
     damage.hidden = !problem || game.locked || (!!c && !c.resolved)
     if (problem && !damage.hidden) {
       html(
         damage,
-        `<b>${orderName(problem)}　洒出 ${problem.spill}% · 餐价 ¥${problem.price}</b>
+        `<b>#${orderName(problem)}　洒出 ${problem.spill}% · 餐价 ¥${problem.price}</b>
+        ${problem.explained && problem.callResult ? `<small>${problem.callResult}</small>` : ''}
         <div>${
           problem.explained
             ? `<button data-action="spill:${problem.id}:cancel">取消自购 −¥${problem.price}</button>
@@ -232,34 +294,55 @@ export class Hud {
       get('earnings'),
       game.free
         ? `${icon('route')} 自由骑行 · ${d.stats.km.toFixed(2)} km`
-        : `${icon('cash')} ${d.stats.income < 0 ? '−' : ''}¥${Math.abs(d.stats.income)}<span></span>${icon('bag')} ${d.stats.count} 单`
+        : `${icon('cash')} ${d.stats.income < 0 ? '−' : ''}¥${Math.abs(d.stats.income)}<span></span>已送 ${d.stats.count} 单<small id="review-count">累计差评 ${d.badReviews}</small>`
     )
     this.root.classList.toggle('free', game.free)
     const radio = get('radio')
     radio.hidden = !d.round || d.round.ack || game.locked || !!d.yard || !job || game.atDoor || !!c
     if (this.revision !== game.revision) {
+      get('performance').hidden = game.free
+      if (!game.free) this.readings = performanceBoard(d, this.readings, motion)
       this.revision = game.revision
       const manifest = get('manifest'),
-        round = d.round
+        round = d.round,
+        list = get('task-list')
       manifest.hidden = !job
-      if (job)
+      if (job) {
+        const expired = d.orders.filter((o) => now >= o.deadline).length
         html(
           manifest,
-          `${icon('route')} 第 ${job.batch} 单 <span>${round?.size ?? d.orders.length} 联单 · 在箱 ${game.bags} · 剩 ${game.tasks.length} 站</span>${icon('right')}`
+          `${icon('route')} 第 ${job.batch} 趟 <span>${round?.size ?? d.orders.length} 联单 · <b>在箱 ${game.bags} · </b>剩 ${game.tasks.length} 站</span>${expired ? `<em>超时 ${expired}</em>` : ''}${icon('right')}`
         )
-      get('task-list').classList.toggle('crowded', d.orders.length > 6)
-      get('task-list').innerHTML = game.free
+      }
+      // Street handoffs may dispatch the next round in the same tick.
+      const receipt = get('receipt')
+      const last = d.history[0]
+      receipt.hidden =
+        !round ||
+        round.ack ||
+        last?.delivered !== round.started ||
+        last.batch === d.batch ||
+        last.remedy === 'cancel' ||
+        last.remedy === 'repay'
+      html(receipt, receipt.hidden ? '' : orderLine(last, false))
+      // Keep the original slots, including deliveries removed from the live route.
+      const delivered = d.history.filter(
+        (o) => o.batch === d.batch && o.remedy !== 'cancel' && o.remedy !== 'repay'
+      )
+      const tickets = [...d.orders, ...delivered].sort((a, b) => a.part - b.part)
+      const idle = game.free
         ? '<button class="offline teleport" data-action="map">M　地图选点传送　›</button>'
         : d.orders.length
-          ? d.orders.map((o) => orderLine(o, o === job)).join('')
+          ? ''
           : d.yard
             ? '<button class="offline" data-action="record">本趟已送齐 · 查看记录 ›</button>'
             : '<button class="offline" data-action="break">已暂停派单　去休息 ›</button>'
+      html(list, idle + tickets.map((o) => orderLine(o, o === job)).join(''))
       if (job?.id !== this.activeTicket) {
         this.activeTicket = job?.id
-        get('task-list').querySelector('.current')?.scrollIntoView({ block: 'nearest' })
+        if (job) list.querySelector('.current')?.scrollIntoView({ block: 'nearest' })
+        else list.scrollTop = 0
       }
-      const list = get('task-list')
       list.classList.toggle('more-below', list.scrollTop + list.clientHeight < list.scrollHeight - 1)
       if (round && !round.ack) {
         const street = (id: number) => network.roads[places[id].street].name
@@ -273,7 +356,7 @@ export class Hud {
       const assessment = get('assessment'),
         a = d.assessment
       assessment.hidden = !a || a.read
-      if (a) html(assessment, `考核 ${a.score} 分 · 超时 ${a.late}%　›`)
+      if (a) html(assessment, `上次考核 ${a.score} 分 · 超时 ${a.late}%　›`)
     }
     for (const o of d.orders) {
       const clock = get(`remain-${o.id}`)
@@ -476,9 +559,9 @@ export class Hud {
               : pickup
                 ? 'bag'
                 : 'pin'
-    el.classList.toggle('mint', !pickup && !turning)
-    el.style.left = `${p.left * 100}%`
-    el.style.top = `${clamp(p.top, 0.34, 0.634) * 100}%`
+    el.classList.toggle('mint', pickup && !turning)
+    el.style.setProperty('--bearing', `${p.left * 100}%`)
+    el.style.setProperty('--aim', `${clamp(p.top, 0.34, 0.634) * 100}%`)
     const symbol = direction === 'back' ? routeSymbol('reverse') : icon(direction)
     html(el, `<span>${symbol}</span><strong>${metres(step.len)}</strong>`)
   }

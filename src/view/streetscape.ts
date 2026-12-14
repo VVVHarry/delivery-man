@@ -1,5 +1,5 @@
-import { type Point, seeded } from '../core/math'
-import { decal, lettering, Shapes } from './shapes'
+import { seeded } from '../core/math'
+import { Shapes } from './shapes'
 
 export const ROAD = 0x686f82
 export const PAINT = 0xf9f6e5
@@ -147,12 +147,4 @@ export function bridge(s: Shapes, halfLength: number, halfWidth: number, height:
     s.box(color, x, height * 0.56, 0, 1.56, 1.24, halfWidth * 2)
   }
   s.box(color, 0, -0.786, 0, halfLength * 2, 1.42, halfWidth * 2 + 0.4)
-}
-
-export function roadSign(s: Shapes, at: Point, angle: number, text: string) {
-  s.at(at.x, 0, at.z, angle, () => {
-    s.cyl(LAMP, 0, 1.78, 0, 0.067, 3.57)
-    s.box(0xecf1fa, 0, 3.32, 0, 2.56, 0.774, 0.124)
-    s.add(decal(lettering(text, 'white', '#0970aa'), 0, 3.32, 0.068, 2.469, 0.69))
-  })
 }

@@ -114,7 +114,17 @@ export interface Save {
 }
 
 export type Cue = 'order' | 'done' | 'click' | 'talk' | 'light' | 'alert' | 'floor' | 'fall' | 'police' | 'bell'
-type Notify = (line: string, cue: Cue) => void
+export interface SpilledMeal {
+  number: string
+  food: string
+  before: number
+  total: number
+}
+export type RiderEvent =
+  | { kind: 'spill'; meals: SpilledMeal[] }
+  | { kind: 'late'; orders: Order[] }
+  | { kind: 'review'; delivery: Delivery }
+type Notify = (line: string, cue: Cue, event?: RiderEvent) => void
 export interface Prompt {
   code: string
   label: string
@@ -460,6 +470,7 @@ export class Session {
       this.revision++
       this.notify(`交警：${pursuit.offense ?? '闯红灯'}，请靠边。 本班收入 −¥10`, 'police')
     }
+    let expired: Order[] | undefined
     for (const job of d.orders) {
       record(job, this.player, start, activity, d.visit?.floor)
       job.times[activity] += seconds
@@ -468,11 +479,18 @@ export class Session {
         this.revision++
       }
       if (start < job.deadline && d.now >= job.deadline) {
-        this.notify(`${orderName(job)} 已超时，请联系顾客说明情况`, 'alert')
-        this.revision++
+        expired ??= []
+        expired.push(job)
       } else if (start < job.deadline - 45 && d.now >= job.deadline - 45) {
         this.notify(`${orderName(job)} 距截止还有 45 秒`, 'alert')
       }
+    }
+    if (expired) {
+      this.revision++
+      this.notify(`${expired.map(orderName).join('、')} 已超时，请联系顾客说明情况`, 'alert', {
+        kind: 'late',
+        orders: expired,
+      })
     }
     this.schedule()
   }
@@ -589,15 +607,24 @@ export class Session {
       return
     }
     this.halt()
+    let event: RiderEvent | undefined
     if (result.riderDown) {
+      const before = new Map(d.orders.map((o) => [o.id, o.spill ?? 0]))
       const damage = spillMeals(
         d.orders,
         result.severe,
         seeded(d.salt + Math.floor(this.now * 719) + d.stats.falls)
       )
       if (damage.length) {
+        const meals = damage.map((o) => ({
+          number: orderName(o),
+          food: o.food,
+          before: before.get(o.id)!,
+          total: o.spill!,
+        }))
+        event = { kind: 'spill', meals }
         d.handling = damage[0].id
-        d.lastCall = `餐箱受损 · ${damage.map((o) => `${orderName(o)} 洒出 ${o.spill}%`).join('，')}`
+        d.lastCall = `餐箱受损 · ${meals.map((m) => `${m.number} 洒出 ${m.total}%`).join('，')}`
       }
       d.road.fall = { ...hit, at: this.now, severe: result.severe }
       d.stats.falls++
@@ -609,7 +636,8 @@ export class Session {
     this.revision++
     this.notify(
       `${result.label} · 相对速度 ${Math.round(hit.speed * 3.6)} km/h${result.compensation ? ` · 赔偿 ¥${result.compensation}` : ''}`,
-      'fall'
+      'fall',
+      event
     )
   }
 
@@ -1349,7 +1377,8 @@ export class Session {
     this.remove(job)
     this.notify(
       `${job.handoff === 'meet' || job.handoff === 'bell' ? job.customer + ' 已收餐' : job.photo ? '送达照片已留存' : '餐已放门口'} · 实收 ¥${amount} · ${result.verdict}${result.late ? ` · 超时扣 ¥${result.late}` : ''}${result.review ? ' · 差评扣 ¥2' : ''}`,
-      'done'
+      result.review ? 'alert' : 'done',
+      result.review ? { kind: 'review', delivery: d.history[0] } : undefined
     )
   }
 

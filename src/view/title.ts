@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { damp, mod, PI, seeded } from '../core/math'
-import { bridge, bushes, lamp, pagodaTower, railing, roadSign, skyline, tree, PAINT } from './streetscape'
+import { bridge, bushes, lamp, pagodaTower, railing, skyline, tree, PAINT } from './streetscape'
+import { roadSign } from './signs'
 import { Shapes, V } from './shapes'
 import { scooter } from './scooter'
 import { Sky } from './sky'
@@ -30,7 +31,7 @@ function promenade() {
     }
     if (i % 3 === 0 && i > 0) lamp(street, 2.73, z - 4, -PI / 2)
   }
-  roadSign(street, { x: 3.16, z: -26.65 }, -0.55, '滨 江 路')
+  roadSign(street, { x: 3.16, z: -26.65 }, -0.55, '滨江路')
   for (let i = 0; i < 12; i++) {
     street.box(0xffcd26, 2.5, 0.45, -12 - i * 3.2, 0.144, 0.83, 0.144)
     street.box(0x232d46, 2.5, 0.59, -12 - i * 3.2, 0.15, 0.12, 0.15)

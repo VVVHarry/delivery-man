@@ -32,6 +32,8 @@ const paths = {
   contact:
     '<path d="M21 17c0 3-1 4-4 4C10 20 4 14 3 7c0-3 1-4 4-4l2.5 4.5-1.25 2.75a15 15 0 0 0 5.5 5.5l2.75-1.25Z"/>',
   alert: '<path d="M12 3 1.8 21h20.4ZM12 9v5m0 3v.05"/>',
+  spill:
+    '<path fill="currentColor" stroke="none" d="M10.3 1.2C8 5.5 3 10.1 3 14.4a7.3 7.3 0 0 0 14.6 0c0-4.3-5-8.9-7.3-13.2Z"/><path d="M19.5 3v5m0 3v.1" stroke-width="3"/><path stroke="#591227" d="M10.3 10v4m0 3.2v.1"/>',
   wait: '<path d="m3 5 8.5 7L3 19Zm10 0 8.5 7-8.5 7Z"/>',
   check: '<path d="m4 12 5 5L20 6"/>',
   helmet: '<path d="M21 12a9 9 0 0 0-18 0v7h14l1-3h-6l-3-4ZM7 16v2"/>',
@@ -44,6 +46,22 @@ const paths = {
 export type Icon = keyof typeof paths
 export const icon = (name: Icon) =>
   `<svg aria-hidden="true" class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`
+
+export function riderFace(level: number) {
+  const face = [
+    'M13 29q3-6 6 0m10 0q3-6 6 0M18 35q6 6 12 0',
+    'M16 27v3m16-3v3M19 37l10-2',
+    'M12 26l6-2m12 0 6 2M16 29v2m16-2v2M18 38q6-5 12 0',
+    'M13 25l6 4-6 2m22-6-6 4 6 2M18 39q6-9 12 0',
+  ][level]
+  return `<svg aria-hidden="true" viewBox="0 0 48 48" fill="currentColor">
+    <path d="M3 22C3-5 45-5 45 22v9h-3C39 51 9 51 6 31H3Z"/>
+    <path fill="var(--ink)" d="M2 18h44v4H2zM22 4h8l-5 5h5l-10 8 3-6h-5Z"/>
+    <path d="M2 17h44l2 3H0Z"/>
+    <path d="${face}" fill="none" stroke="var(--ink)" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.8"/>
+    ${level < 2 ? '' : '<path fill="#9feaff" stroke="var(--ink)" stroke-width="1.6" d="M41 23q-9 11 0 11t0-11Z"/>'}
+  </svg>`
+}
 
 export function setIcon(el: HTMLElement, name: Icon, label?: string) {
   el.innerHTML = icon(name)

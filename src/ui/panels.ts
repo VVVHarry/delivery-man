@@ -9,7 +9,7 @@ import { html, remaining } from './hud'
 import { icon, type Icon } from './icons'
 import { drawMap, drawReplay, metres, overview, routePreview } from './map'
 import { cityName, isXuhui } from '../world/selection'
-import { monthly, REVIEW_INTERVAL, schedule } from '../sim/work'
+import { monthly, recentPerformance, REVIEW_INTERVAL, schedule } from '../sim/work'
 import { findPlaces, highlights, type Destination } from '../world/explore'
 
 export type Screen =
@@ -104,7 +104,7 @@ const settingsRows = [
   ['assist', '辅助转向', '按住前进沿路线行驶，手动转向可随时接管。'],
   ['volume', '游戏音量', '街道实录、轮胎、风雨、鸣笛与系统提示。'],
   ['voice', '导航与通话语音', '离线普通话播报、骑手与顾客对话。'],
-  ['motion', '镜头动态', '转弯倾斜、摔倒翻转和眩晕摇晃。关闭后保留灰雾提示。'],
+  ['motion', '动态效果', '镜头倾斜、摔倒翻转和跑单动效。关闭后仍会显示洒餐、超时和差评。'],
   ['low', '画面质量', '流畅模式降低远景细节、分辨率和阴影开销。'],
 ] as const
 
@@ -183,11 +183,12 @@ function guide(swapped: boolean) {
   return `<div class="guide-grid">
     <div class="manual">
       <h3>出发前</h3>
-      <p>一趟要跑好几家店。先沿黄色标记 ${icon('bag')} 取齐餐，再到绿色标记 ${icon('pin')} 配送。所有时限同时倒数。Tab 能换顺序或转出未取的单。</p>
+      <p>一趟要跑好几家店。先沿绿色标记 ${icon('bag')} 取齐餐，再到黄色标记 ${icon('pin')} 配送。右上角灰色划线表示已完成。所有时限同时倒数。Tab 能换顺序或转出未取的单。</p>
       <p>${swapped ? 'WASD' : '方向键'}控制移动，${look} 环顾。按住前进并连按 Shift 提速，空格制动。红灯前减速按 Enter 跳过等候。对面取餐要去路口掉头。</p>
       <p>小区大门直接通行，限行时按 F 下车。车到单元门前必须停下，步行靠近会自动开门。按 G 辅助找路，按住前进跟随。</p>
       <p>在电梯厅呼梯，门开后走进去，点轿厢内的楼层按钮或输入楼号按 Enter。B1 输入 0。也能在楼梯平台转身继续走。到门前按备注按铃、放餐或拍照。交付后可走下楼、乘梯或按 Enter 计时下楼。</p>
-      <p>摔倒后查看右上角洒餐比例，按 C 联系顾客。继续配送前没说明洒餐，送达必得差评。也可取消自购，或赔付让顾客重下、保留配送费。每送 ${REVIEW_INTERVAL} 单查看考核。</p>
+      <p>摔倒后查看送餐联的红色洒餐量条，按 C 联系顾客。没说明洒餐，送达必得差评。也可取消自购，或赔付让顾客重下、保留配送费。</p>
+      <p>左上角的表情随最近 ${REVIEW_INTERVAL} 单的超时率变化，绿格代表准时，红格代表超时。每送 ${REVIEW_INTERVAL} 单出一次考核分，超时率占 65%。点表情查看记录。</p>
       <p>${schedule}。按 B 查工资。展开地图仍能骑行。</p>
       <p class="quiet">触屏：按住方向键操作。右侧双箭头赶单，旁边是刹车。点小地图底部的「全览」可以预览整段路线。</p>
     </div>
@@ -314,7 +315,7 @@ function mapView(game: Session) {
     <div class="map-guide">${game.free ? '' : `<button data-action="full-route">路线全览</button>`}<button data-action="full-city">全城</button><span>● 商家</span><span>● 收餐点</span></div>
   </div>
   ${game.free ? '</div>' : ''}
-  <div class="map-tail">${game.data.yard ? `${places[game.data.yard.home].name} · ${game.data.yard.building} 号楼` : job ? `${game.tasks.length} 站 · 黄取绿送　${places[job.shop].name} → ${places[job.home].name}` : cityName} <b id="map-live"></b>
+  <div class="map-tail">${game.data.yard ? `${places[game.data.yard.home].name} · ${game.data.yard.building} 号楼` : job ? `${game.tasks.length} 站 · 绿取黄送　${places[job.shop].name} → ${places[job.home].name}` : cityName} <b id="map-live"></b>
   <span class="quiet">低头看图仍在移动 · M 返回视野</span></div>
   <div class="map-driving"><button data-hold="KeyA" aria-label="左转">${icon('left')}</button>
     <button data-hold="KeyD" aria-label="右转">${icon('right')}</button>
@@ -324,11 +325,14 @@ function mapView(game: Session) {
 function evaluation(game: Session) {
   const d = game.data,
     a = d.assessment
-  if (!a)
-    return `<p class="roster">平台考核 · 已承接 ${d.stats.accepted} 单，再送 ${REVIEW_INTERVAL - (d.lifetime % REVIEW_INTERVAL)} 单出结果</p>`
-  return `<section class="evaluation"><strong>第 ${a.index} 次考核　${a.score} 分</strong>
-    <span>出分时本班承接 ${a.accepted} 单</span><em>超时率 ${a.late}%</em><span>差评率 ${a.poor}%</span><span>投诉率 ${a.complaints}%</span>
-    <small>最近 ${REVIEW_INTERVAL} 单 · 超时占 65%，差评占 20%，投诉占 15%</small></section>`
+  const live = recentPerformance(d.history)
+  const next = REVIEW_INTERVAL - (d.lifetime % REVIEW_INTERVAL)
+  return `<section class="evaluation"><strong>本班承接 ${d.stats.accepted} 单</strong>
+    <span>${live.jobs.length ? `近 ${live.jobs.length} 单` : '待首单'}</span>
+    <em>超时率 ${live.late}%</em><span>差评率 ${live.poor}%</span><span>投诉率 ${live.complaints}%</span>
+    <small>超时占 65%，差评占 20%，投诉占 15%　·　再送 ${next} 单出分　·　累计差评 ${d.badReviews} 单</small>
+    ${a ? `<small>第 ${a.index} 次考核　${a.score} 分　·　出分时承接 ${a.accepted} 单　超时率 ${a.late}%　差评率 ${a.poor}%　投诉率 ${a.complaints}%</small>` : ''}
+  </section>`
 }
 function recordView(game: Session, i: number, revealed: boolean) {
   const history = game.data.history,

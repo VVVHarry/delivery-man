@@ -291,7 +291,7 @@ export function drawMap(
   }
   if (goal) {
     dot(ctx, goal.stop, 8 / scale, 'white')
-    dot(ctx, goal.stop, 6.5 / scale, goal.kind === 'shop' ? '#ed7d0b' : '#1175db')
+    dot(ctx, goal.stop, 6.5 / scale, goal.kind === 'shop' ? '#009270' : '#edac00')
     dot(ctx, goal.stop, 2.22 / scale, 'white')
     if (!mini || full) label(goal.stop, goal.name, mini ? 11 : 15, 0, undefined, -18)
     else if (estimate(game).distance * scale > 38) label(goal.stop, goal.name, 10.8, 0, undefined, -14)
@@ -319,7 +319,7 @@ export function drawMap(
   if (!mini || full)
     game.tasks.forEach(({ place: stop, pickup }, i) => {
       dot(ctx, stop.stop, 10 / scale, '#132947')
-      dot(ctx, stop.stop, 8.8 / scale, pickup ? '#ffce36' : '#56ebc6')
+      dot(ctx, stop.stop, 8.8 / scale, pickup ? '#56ebc6' : '#ffce36')
       ctx.save()
       ctx.translate(stop.stop.x, stop.stop.z)
       ctx.rotate(camera)

@@ -80,12 +80,16 @@ export function settle(job: Order, now: number) {
   return { late, review, complaint, verdict, amount: job.fee - late - review }
 }
 export const REVIEW_INTERVAL = 5
-export function assess(history: Delivery[], accepted: number, index: number) {
+export function recentPerformance(history: Delivery[]) {
   const jobs = history.filter((o) => o.remedy !== 'cancel').slice(0, REVIEW_INTERVAL)
   const rate = (count: number) => Math.round((count * 100) / Math.max(1, jobs.length))
   const late = rate(jobs.filter((o) => o.late > 0).length)
   const poor = rate(jobs.filter((o) => o.review > 0).length)
   const complaints = rate(jobs.filter((o) => o.complaint).length)
+  return { jobs, late, poor, complaints }
+}
+export function assess(history: Delivery[], accepted: number, index: number) {
+  const { late, poor, complaints } = recentPerformance(history)
   const score = Math.max(0, Math.round(100 - late * 0.65 - poor * 0.2 - complaints * 0.15))
   return { index, accepted, late, poor, complaints, score, read: false }
 }

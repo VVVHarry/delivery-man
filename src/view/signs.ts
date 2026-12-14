@@ -1,59 +1,86 @@
-import { PI,TAU } from '../core/math'
-import {departure,heading,roadDistance,type Junction,type Road} from '../world/network'
-import { signs } from '../world/metropolis'
-import {decal,ink,Shapes} from './shapes'
-import {LAMP} from './streetscape'
+import { mod, PI, TAU, type Point } from '../core/math'
+import { departure, fromNode, heading, roadDistance, type Junction } from '../world/network'
+import { decal, ink, Shapes } from './shapes'
+import { streetCaption } from './streetNames'
+import { LAMP } from './streetscape'
 
-function sign(name:string,dir:number) {
-  const labels=['北','东','南','西']
-  const blue=dir%2?'#0964ae':'#087361'
-  return ink(`street:${name}:${dir}`,512,128,ctx=>{
-    ctx.fillStyle='#fffcf3';ctx.fillRect(0,0,512,128)
-    ctx.fillStyle='#102034'
-    ctx.font='900 65px "PingFang SC","Microsoft YaHei",sans-serif'
-    ctx.textAlign='center'
-    ctx.fillText(name,256,72,356)
-    ctx.font='bold 28px Arial'
-    ctx.fillText(signs[name]??'WAIMAI',256,112,348)
-    for(const k of [-1,1]){
-      const x=k>0?478:34
-      const i=(dir+(k>0?0:2))%4
-      ctx.fillStyle=blue;ctx.fillRect(x-34,0,68,128)
-      ctx.fillStyle='#fff'
-      ctx.font='bold 43px "PingFang SC",sans-serif';ctx.fillText(labels[i],x,65)
-      ctx.font='bold 29px Arial';ctx.fillText('NESW'[i],x,105)
-    }
+const width = 3.12
+const height = 0.94
+const bracket = 0.13
+const steel = 0x8193a2
+
+function sign(name: string, right: number) {
+  return ink(`street:${name}:${right}`, 512, 152, (ctx) => {
+    ctx.fillStyle = '#f6f7f5'
+    ctx.fillRect(0, 0, 512, 152)
+    ctx.fillStyle = '#0755b7'
+    ctx.fillRect(0, 0, 512, 104)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = 'white'
+    const chars = Array.from(name.replace(/\s/g, ''))
+    const spacing = Math.min(76, 318 / chars.length)
+    ctx.font = '500 61px "PingFang SC","Microsoft YaHei",sans-serif'
+    chars.forEach((ch, i) => ctx.fillText(ch, 256 + (i - (chars.length - 1) / 2) * spacing, 54, spacing * 0.94))
+    ctx.font = '500 37px "PingFang SC","Microsoft YaHei",sans-serif'
+    ctx.fillText('北东南西'[(right + 2) % 4], 46, 53)
+    ctx.fillText('北东南西'[right], 466, 53)
+
+    ctx.fillStyle = '#152035'
+    ctx.font = '30px "Helvetica Neue",sans-serif'
+    ctx.fillText(streetCaption(name), 256, 130, 352)
+    ctx.font = '34px "Helvetica Neue",sans-serif'
+    ctx.fillText('NESW'[(right + 2) % 4], 46, 130)
+    ctx.fillText('NESW'[right], 466, 130)
   })
 }
 
-export function streetSigns(s:Shapes,n:Junction){
-  if(n.roads.length<3)return
-  const arms=n.roads.map(r=>({r,yaw:heading(r,departure(r,n))})).sort((a,b)=>a.yaw-b.yaw)
-  // A T still has two far corners. Split its open sector with a virtual arm.
-  if(arms.length===3){
-    const gaps=arms.map((a,i)=>(arms[(i+1)%3].yaw-a.yaw+TAU)%TAU)
-    const i=gaps.indexOf(Math.max(...gaps))
-    arms.splice(i+1,0,{r:arms[(i+2)%3].r,yaw:arms[i].yaw+gaps[i]/2})
+function plaque(s: Shapes, name: string, yaw: number, centre: number) {
+  const direction = mod(Math.round((yaw * 2) / PI), 4)
+  s.box(steel, centre, 0, 0, width, height, 0.078)
+  for (const side of [1, -1]) {
+    const right = side === 1 ? direction : (direction + 2) % 4
+    s.add(decal(sign(name, right), centre, 0, side * 0.043, width - 0.028, height - 0.026, side === 1 ? 0 : PI))
   }
-  for(let i=0;i<arms.length;i++) {
-    const a=arms[i],b=arms[(i+1)%arms.length]
-    const delta=(b.yaw-a.yaw+TAU)%TAU
-    const off=a.r.half+1.97
-    const forward=(b.r.half+1.97+Math.cos(delta)*off)/Math.max(.12,Math.sin(delta))
-    const x=n.x+Math.sin(a.yaw)*forward+Math.cos(a.yaw)*off
-    const z=n.z-Math.cos(a.yaw)*forward+Math.sin(a.yaw)*off
-    if(forward>34||n.roads.some(r=>roadDistance(r,{x,z})<r.half+.35))continue
-    s.cyl(LAMP,x,2.154,z,.067,4.31)
-    board(a.r,3.15)
-    board(b.r,4.041)
-    function board(r:Road,y:number){
-      // The local X axis of the thin board follows the road's tangent.
-      const angle=Math.atan2(-r.uz,r.ux)
-      const dir=(Math.round(heading(r,1)*2/PI)+4)%4
-      s.at(x,y,z,angle,()=>{
-        s.box(0xdde2e8,0,0,0,3.52,.854,.088)
-        for(const side of [-1,1])
-          s.add(decal(sign(r.name,(dir+(side<0?2:0))%4),0,0,.049*side,3.43,.812,side>0?0:PI))
+}
+
+export function roadSign(s: Shapes, at: Point, angle: number, name: string) {
+  s.at(at.x, 3.32, at.z, angle, () => {
+    s.cyl(LAMP, 0, -1.66, -0.11, 0.07, 3.32)
+    plaque(s, name, PI / 2 - angle, 0)
+  })
+}
+
+export function streetSigns(s: Shapes, n: Junction) {
+  if (n.roads.length < 2 || (n.roads.length === 2 && n.roads[0].name === n.roads[1].name)) return
+  const arms = n.roads.map((r) => ({ r, yaw: heading(r, departure(r, n)) })).sort((a, b) => a.yaw - b.yaw)
+  for (let i = 0; i < arms.length; i++) {
+    const a = arms[i],
+      b = arms[(i + 1) % arms.length]
+    const delta = mod(b.yaw - a.yaw, TAU)
+    if (a.r.name === b.r.name || delta < 0.1 || delta > PI - 0.15) continue
+    // Intersect the two pavement offsets, even on a skewed corner. Don't
+    // invent a fourth street on the far side of a T junction.
+    const offA = a.r.half + 1.75,
+      offB = b.r.half + 1.75
+    const alongA = (offB + Math.cos(delta) * offA) / Math.sin(delta)
+    const alongB = (offA + Math.cos(delta) * offB) / Math.sin(delta)
+    if (Math.min(alongA, alongB) < 0 || Math.max(alongA, alongB) > 34) continue
+    if (Math.min(a.r.len / 2 - alongA, b.r.len / 2 - alongB) < width + bracket) continue
+    const post = fromNode(a.r, n, alongA, offA)
+    if (n.roads.some((r) => roadDistance(r, post) < r.half + 0.35)) continue
+
+    s.cyl(LAMP, post.x, 2.18, post.z, 0.078, 4.36)
+    s.cyl(steel, post.x, 4.37, post.z, 0.094, 0.105)
+    // Local +X points away from the junction. Only the short end meets the post.
+    for (const arm of [a, b]) {
+      const y = arm === a ? 3.85 : 2.86
+      s.at(post.x, y, post.z, PI / 2 - arm.yaw, () => {
+        for (const dy of [-0.34, 0.34]) {
+          s.cyl(steel, 0, dy, 0, 0.094, 0.073)
+          s.box(steel, bracket / 2, dy, 0, bracket + 0.02, 0.071, 0.072)
+        }
+        plaque(s, arm.r.name, arm.yaw, bracket + width / 2)
       })
     }
   }

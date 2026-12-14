@@ -18,7 +18,7 @@ import { release, Shapes } from './shapes'
 import {Skyline} from './metropolis'
 import {elevatedRoads} from './viaduct'
 import { bridge, LAMP, PAINT, pagodaTower, railing, ROAD, skyline, tree } from './streetscape'
-import {streetSigns} from './signs'
+import { streetSigns } from './signs'
 
 function base() {
   const s = new Shapes(),
@@ -115,8 +115,11 @@ function bend(s:Shapes,n:Junction){
 
 function intersection(s: Shapes, n: Junction) {
   s.cyl(ROAD, n.x, -0.16, n.z, n.radius + 0.45, 0.326, 20)
-  if(n.roads.length===2){bend(s,n);return}
-  streetSigns(s,n)
+  streetSigns(s, n)
+  if (n.roads.length === 2) {
+    bend(s, n)
+    return
+  }
   if (!n.lights) return
   for (const r of n.roads) {
     const d = r.a === n ? 1 : -1

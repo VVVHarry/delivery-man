@@ -8,8 +8,9 @@ import { drivingKeys, ridingTechniques, mapInput } from './ride/techniques'
 import { inCar } from './sim/lift'
 import { currentBlock } from './sim/inside'
 import { orderName } from './sim/dispatch'
-import { Session, freshSave, type Cue } from './sim/session'
+import { Session, freshSave, type Cue, type RiderEvent } from './sim/session'
 import { Hud } from './ui/hud'
+import { showImpact } from './ui/impact'
 import { initIcons, setIcon } from './ui/icons'
 import { changeSetting, Panels, type Screen } from './ui/panels'
 import { RideView } from './view/rideView'
@@ -55,10 +56,17 @@ let changing = false,
   dirty = true
 let failedSave = false
 
-function notice(message: string, cue: Cue = 'click') {
+function notice(message: string, cue: Cue = 'click', event?: RiderEvent) {
   const toast = $('#toast')
   clearTimeout(toastTimer)
   sound.play(cue)
+  if (event) {
+    showImpact(event, config.motion)
+    if (event.kind !== 'spill') {
+      toast.classList.remove('show')
+      return
+    }
+  }
   toast.textContent = message
   toast.classList.add('show')
   toastTimer = window.setTimeout(() => toast.classList.remove('show'), cue === 'talk' ? 3860 : 2520)
@@ -195,7 +203,7 @@ function playAction(act: string) {
   switch (act) {
     case 'Enter':
       game.skip()
-      if (game.now > before) hud.feedback(`已跳过 ${Math.round(game.now - before)} 秒`, false, config.motion)
+      if (game.now > before) hud.skipped(game.now - before, config.motion)
       break
     case 'E':
       if (game.photoMode && !game.current?.photo) capture(game)
@@ -321,6 +329,7 @@ function action(name: string) {
   if (what === 'home') {
     persist()
     game = undefined
+    $('#impact').replaceChildren()
     settingsUI()
     resize()
     return display()
