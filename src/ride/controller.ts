@@ -72,6 +72,8 @@ export class Rider {
   lean = 0
   braking = false
   private backingFor = 0
+  private reverseHeld = false
+  private reverseInstant = false
   private turnRelease = false
   private snap?: number
   private parkedAtTarget = false
@@ -99,6 +101,7 @@ export class Rider {
 
   reset() {
     this.lean = this.backingFor = 0
+    this.reverseHeld = this.reverseInstant = false
     this.parkedAtTarget = this.braking = this.turnRelease = false
     this.snap = undefined
     this.steering = this.strain = 0
@@ -204,7 +207,12 @@ export class Rider {
     bike.yaw =
       (bike.yaw + rotation * rate * (assisted ? clamp(bike.speed / (0.43 * (ctx.steer ?? 1)), 0, 1) : roll)) % TAU
     this.lean = damp(this.lean, turn * Math.min(1, speed / 7), 7, steerDt)
-    this.backingFor = input.reverse && bike.speed <= 0.02 && !keys.has('Space') ? this.backingFor + steerDt : 0
+    const reverse = !!input.reverse && !keys.has('Space')
+    const stationary = bike.speed <= 0.02
+    if (!reverse) this.reverseInstant = false
+    else if (!this.reverseHeld) this.reverseInstant = stationary
+    this.reverseHeld = reverse
+    this.backingFor = reverse && stationary ? this.backingFor + steerDt : 0
     if (!input.throttle || !target || input.steer || input.reverse) this.parkedAtTarget = false
 
     // Catch the rider at the kerb rather than letting them ride past the bag.
@@ -222,7 +230,7 @@ export class Rider {
     }
     this.braking = !!input.brake || this.parkedAtTarget
     if (this.parkedAtTarget) bike.speed = 0
-    else if (this.backingFor > 1.25 && bike.speed <= 0.02 && !keys.has('Space')) {
+    else if ((this.reverseInstant || this.backingFor > 1.25) && bike.speed <= 0.02 && !keys.has('Space')) {
       bike.speed = Math.max(-2.15, bike.speed - dt * 4)
     } else if (input.brake) {
       bike.speed = Math.sign(bike.speed) * Math.max(0, speed - frame.brakeForce * frame.grip * dt * input.brake)

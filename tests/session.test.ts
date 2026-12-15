@@ -90,6 +90,27 @@ test('one normal second gives full takeoff; 4× runs the same motion and clock i
   normal.traffic.actors.forEach((a, i) => close(a.x, fast.traffic.actors[i].x))
 })
 
+test('a stopped scooter reverses on the first reverse press, while a moving one keeps the hold protection', () => {
+  const reverse = new Set(['KeyS'])
+  const parked = newShift()
+  parked.step(1 / 60, 1, reverse)
+  assert.ok(parked.player.speed < 0 && parked.player.speed > -0.1)
+  parked.step(0.3, 1, new Set())
+  parked.step(1, 1, new Set(['Space']))
+  assert.equal(Math.abs(parked.player.speed), 0)
+  parked.step(1 / 60, 1, reverse)
+  assert.ok(parked.player.speed < 0)
+
+  const moving = newShift()
+  moving.player.speed = 6
+  for (let i = 0; i < 120 && moving.player.speed > 0; i++) moving.step(1 / 60, 1, reverse)
+  assert.equal(moving.player.speed, 0)
+  moving.step(1.2, 1, reverse)
+  assert.equal(moving.player.speed, 0)
+  moving.step(0.06, 1, reverse)
+  assert.ok(moving.player.speed < 0)
+})
+
 test('manual red-light wait is paid once on all jobs', () => {
   const s = newShift(),
     n = network.node(0, -5),
